@@ -7,13 +7,30 @@ battery)
     bat=$(ls -d /sys/class/power_supply/BAT* 2>/dev/null | head -1)
     if [ -z "$bat" ] || [ ! -r "$bat/capacity" ]; then echo "<txt></txt>"; exit 0; fi
     cap=$(cat "$bat/capacity"); st=$(cat "$bat/status" 2>/dev/null)
+    # time left (or until full) from the battery's own numbers
+    now=$(cat "$bat/energy_now" 2>/dev/null || cat "$bat/charge_now" 2>/dev/null)
+    full=$(cat "$bat/energy_full" 2>/dev/null || cat "$bat/charge_full" 2>/dev/null)
+    rate=$(cat "$bat/power_now" 2>/dev/null || cat "$bat/current_now" 2>/dev/null)
+    rate=${rate#-}; left=""
+    if [ -n "$now" ] && [ -n "$rate" ] && [ "$rate" -gt 0 ] 2>/dev/null; then
+        if [ "$st" = Discharging ]; then mins=$(( now * 60 / rate ))
+        elif [ "$st" = Charging ] && [ -n "$full" ]; then mins=$(( (full - now) * 60 / rate )); fi
+        if [ -n "${mins:-}" ]; then
+            h=$(( mins / 60 )); m=$(( mins % 60 ))
+            if [ "$h" -gt 0 ]; then left="$h h $m min"; else left="$m min"; fi
+        fi
+    fi
     lvl=$(( (cap + 5) / 10 * 10 )); [ "$lvl" -gt 100 ] && lvl=100
     case "$st" in
-        Charging)     icon="battery-level-$lvl-charging-symbolic"; tip="$cap% (charging)" ;;
-        Full)         icon="battery-level-100-charged-symbolic"; tip="Fully charged" ;;
-        *)            icon="battery-level-$lvl-symbolic"; tip="$cap% remaining" ;;
+        Charging) icon="battery-level-$lvl-charging-symbolic"
+                  tip="$cap%, charging${left:+ (full in $left)}" ;;
+        Full|"Not charging") icon="battery-level-100-charged-symbolic"; tip="$cap%, plugged in" ;;
+        *)        icon="battery-level-$lvl-symbolic"
+                  tip="$cap% remaining${left:+ (about $left left)}" ;;
     esac
-    echo "<icon>$icon</icon><iconclick>xfce4-power-manager-settings</iconclick><tool>Battery: $tip</tool>"
+    saver=$(sed -n 's/^saver *= *//p' "$HOME/.config/juniper/power.conf" 2>/dev/null)
+    [ "$saver" = on ] && tip="$tip. Energy saver is on"
+    echo "<icon>$icon</icon><txt> $cap%</txt><iconclick>juniper-settings --page power</iconclick><txtclick>juniper-settings --page power</txtclick><tool>Battery: $tip</tool>"
     ;;
 audio)
     if vol=$(pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null); then

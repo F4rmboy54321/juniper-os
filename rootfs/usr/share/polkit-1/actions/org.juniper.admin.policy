@@ -4,8 +4,8 @@
 <policyconfig>
   <vendor>Juniper OS</vendor>
   <action id="org.juniper.admin">
-    <description>Change language and region for everyone on this device</description>
-    <message>Settings needs your password to change the language or region.</message>
+    <description>Change system settings, install updates or add Windows program support</description>
+    <message>Juniper needs your password to make this change.</message>
     <icon_name>preferences-desktop-locale</icon_name>
     <defaults>
       <allow_any>auth_admin</allow_any>
@@ -13,5 +13,16 @@
       <allow_active>auth_admin_keep</allow_active>
     </defaults>
     <annotate key="org.freedesktop.policykit.exec.path">/usr/local/bin/juniper-admin</annotate>
+  </action>
+  <action id="org.juniper.update-check">
+    <description>Look for updates</description>
+    <message>Juniper wants to look for updates.</message>
+    <icon_name>system-software-update</icon_name>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>yes</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/local/bin/juniper-update-check</annotate>
   </action>
 </policyconfig>

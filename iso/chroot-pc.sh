@@ -51,6 +51,9 @@ bash "$J/juniper-setup.sh" --image --edition juniper
 # ---- installer: Juniper's settings and branding
 mkdir -p /etc/calamares
 cp -r "$J/iso/calamares/." /etc/calamares/
+# the installer shows the real version (from rootfs/etc/juniper/version)
+ver="$(cat /etc/juniper/version)"
+sed -i "s/@VERSION@/$ver/g; s/@SHORT@/${ver%% *}/g" /etc/calamares/branding/juniper/branding.desc
 
 # ---- live-session extras (the installer removes these from installed systems)
 cat > /usr/local/bin/juniper-install <<'EOF'

@@ -1,0 +1,58 @@
+#!/bin/sh
+# Energy saver for Juniper.
+#   juniper-power saver on|off   turn energy saver on or off now
+#   juniper-power watch          (runs after login) turns it on and off by itself
+#                                at the battery level chosen in Settings
+CONF="$HOME/.config/juniper/power.conf"
+get() { sed -n "s/^$1 *= *//p" "$CONF" 2>/dev/null | head -1; }
+set_key() {
+    mkdir -p "$(dirname "$CONF")"
+    [ -f "$CONF" ] || printf '[power]\n' > "$CONF"
+    if grep -q "^$1 *=" "$CONF"; then sed -i "s|^$1 *=.*|$1 = $2|" "$CONF"; else echo "$1 = $2" >> "$CONF"; fi
+}
+has_backlight() { [ -n "$(ls /sys/class/backlight 2>/dev/null)" ] && command -v brightnessctl >/dev/null; }
+saver_on() {
+    [ "$(get saver)" = on ] && return
+    set_key saver on
+    if command -v powerprofilesctl >/dev/null; then
+        set_key saver_prev_mode "$(powerprofilesctl get 2>/dev/null || echo balanced)"
+        powerprofilesctl set power-saver 2>/dev/null
+    fi
+    if has_backlight; then
+        pct=$(brightnessctl -m -c backlight | cut -d, -f4 | tr -d %)
+        set_key saver_prev_brightness "$pct"
+        brightnessctl -q -c backlight set "$(( pct * 7 / 10 > 5 ? pct * 7 / 10 : 5 ))%"
+    fi
+}
+saver_off() {
+    [ "$(get saver)" = on ] || return
+    set_key saver off
+    mode=$(get saver_prev_mode)
+    command -v powerprofilesctl >/dev/null && powerprofilesctl set "${mode:-balanced}" 2>/dev/null
+    prev=$(get saver_prev_brightness)
+    has_backlight && [ -n "$prev" ] && brightnessctl -q -c backlight set "$prev%"
+}
+case "$1 $2" in
+    "saver on")  set_key saver_auto_started no; saver_on ;;
+    "saver off") set_key saver_auto_started no; saver_off ;;
+    "watch "*)
+        while xset q >/dev/null 2>&1; do
+            auto=$(get saver_auto); auto=${auto:-20}
+            bat=$(ls -d /sys/class/power_supply/BAT* 2>/dev/null | head -1)
+            if [ "$auto" = always ]; then
+                saver_on
+            elif [ -n "$bat" ] && [ "$auto" != never ]; then
+                cap=$(cat "$bat/capacity" 2>/dev/null || echo 100)
+                st=$(cat "$bat/status" 2>/dev/null)
+                if [ "$st" = Discharging ] && [ "$cap" -le "$auto" ] && [ "$(get saver)" != on ]; then
+                    saver_on; set_key saver_auto_started yes
+                    notify-send -a "Power" -i battery-caution-symbolic "Energy saver is on" \
+                        "Your battery is at $cap%. Juniper is saving power to make it last longer."
+                elif [ "$st" != Discharging ] && [ "$(get saver_auto_started)" = yes ]; then
+                    saver_off; set_key saver_auto_started no
+                fi
+            fi
+            sleep 60
+        done ;;
+    *) sed -n '2,6p' "$0" ;;
+esac

@@ -25,6 +25,8 @@ list.j-list, .j-list { background-color: transparent; }
 .j-list row:selected { background-color: @j_hover; color: @j_fg; }
 .j-list row:selected label { color: @j_fg; }
 button.j-icon-button { padding: 4px; min-width: 24px; min-height: 24px; }
+entry.js-settings-search { border-radius: 99px; padding: 4px 14px; min-height: 26px; }
+.js-settings-top { border-bottom: 1px solid @j_border; }
 """
 
 
@@ -557,3 +559,75 @@ class VolumePanel(Gtk.Box):
         if name and not self.updating:
             background(lambda: audio.set_default(self.kind, name),
                        lambda _r: (self.refresh(), refresh_taskbar()))
+
+
+# ============================================================== extra apps
+class AppPicker(Gtk.Box):
+    """Checklist of extra recommended apps with sizes and a Select all button.
+    Nothing is selected to start with."""
+
+    def __init__(self, show_installed=True):
+        super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        import juniper_extra_apps as extra
+        self.extra = extra
+        self.checks = {}
+        top = Gtk.Box(spacing=8)
+        self.summary = _label("Nothing selected", "j-dim")
+        top.pack_start(self.summary, True, True, 0)
+        self.all_btn = Gtk.Button(label="Select all")
+        self.all_btn.connect("clicked", self.on_all)
+        top.pack_end(self.all_btn, False, False, 0)
+        self.pack_start(top, False, False, 0)
+        self.list = Gtk.ListBox()
+        self.list.get_style_context().add_class("j-list")
+        self.list.set_selection_mode(Gtk.SelectionMode.NONE)
+        self.list.connect("row-activated", lambda _l, row: row.check.get_sensitive()
+                          and row.check.set_active(not row.check.get_active()))
+        theme = Gtk.IconTheme.get_default()
+        for app in extra.available_apps():
+            done = show_installed and extra.installed(app)
+            row = Gtk.ListBoxRow()
+            hb = Gtk.Box(spacing=12)
+            check = Gtk.CheckButton()
+            check.set_valign(Gtk.Align.CENTER)
+            check.connect("toggled", lambda *_: self.update())
+            row.check = check
+            hb.pack_start(check, False, False, 0)
+            icon = app["icon"] if theme.has_icon(app["icon"]) else "application-x-executable"
+            hb.pack_start(_icon(icon, 32), False, False, 0)
+            text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            name = Gtk.Box(spacing=8)
+            name.pack_start(_label(app["name"]), False, False, 0)
+            size = _label("Installed" if done else extra.format_size(app["size"]), "j-dim")
+            name.pack_start(size, False, False, 0)
+            text.pack_start(name, False, False, 0)
+            text.pack_start(_label(app["description"], "j-dim"), False, False, 0)
+            hb.pack_start(text, True, True, 0)
+            row.add(hb)
+            if done:
+                check.set_active(True)
+                check.set_sensitive(False)
+            else:
+                self.checks[app["id"]] = (check, app)
+            self.list.add(row)
+        self.pack_start(self.list, False, False, 0)
+        self.update()
+
+    def selected(self):
+        return [aid for aid, (c, _a) in self.checks.items() if c.get_active()]
+
+    def update(self):
+        chosen = [a for aid, (c, a) in self.checks.items() if c.get_active()]
+        if chosen:
+            total = sum(a["size"] for a in chosen)
+            self.summary.set_text(f"{len(chosen)} selected, about {self.extra.format_size(total)}")
+        else:
+            self.summary.set_text("Nothing selected")
+        everything = bool(self.checks) and len(chosen) == len(self.checks)
+        self.all_btn.set_label("Deselect all" if everything else "Select all")
+        self.all_btn.set_sensitive(bool(self.checks))
+
+    def on_all(self, _b):
+        select = self.all_btn.get_label() == "Select all"
+        for c, _a in self.checks.values():
+            c.set_active(select)

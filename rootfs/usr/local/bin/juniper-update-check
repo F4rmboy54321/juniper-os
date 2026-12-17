@@ -1,0 +1,47 @@
+#!/bin/sh
+# Look for updates. Run as root through pkexec (no password is needed for this).
+# Writes the result to /var/lib/juniper/update-status for Settings to show.
+set -u
+mkdir -p /var/lib/juniper
+err=""
+if ! apt-get update -qq >/dev/null 2>&1; then
+    err="Couldn't reach the update servers. Check your internet connection."
+fi
+apt=$(apt-get -s -o Debug::NoLocking=1 full-upgrade 2>/dev/null | grep -c '^Inst ')
+# newest Juniper release on GitHub (works when the project is public)
+newest=$(python3 - <<'PYEOF'
+import json, re, sys, urllib.request
+sys.path.insert(0, "/usr/local/lib/juniper")
+import juniper_updates as u
+repo = "F4rmboy54321/juniper-os"
+try:
+    for line in open("/etc/juniper/update.conf"):
+        m = re.match(r"\s*repo\s*=\s*(\S+)", line)
+        if m:
+            repo = m.group(1)
+except OSError:
+    pass
+try:
+    req = urllib.request.Request(f"https://api.github.com/repos/{repo}/releases?per_page=20",
+                                 headers={"Accept": "application/vnd.github+json",
+                                          "User-Agent": "juniper-update-check"})
+    releases = json.load(urllib.request.urlopen(req, timeout=20))
+except Exception:
+    sys.exit(0)
+best = None
+for r in releases:
+    if r.get("draft"):
+        continue
+    tag = r.get("tag_name", "")
+    ver = re.sub(r"^v", "", tag).replace("-", " ")
+    if u.is_newer(ver) and (best is None or u.version_key(ver) > u.version_key(best[1])):
+        best = (tag, ver)
+if best:
+    print(f"{best[0]}|{best[1]}")
+PYEOF
+)
+tmp=$(mktemp /var/lib/juniper/.status.XXXXXX)
+printf 'checked=%s\napt=%s\njuniper=%s\njuniper_tag=%s\nerror=%s\n' \
+    "$(date +%s)" "$apt" "${newest#*|}" "${newest%%|*}" "$err" > "$tmp"
+chmod 644 "$tmp"
+mv "$tmp" /var/lib/juniper/update-status

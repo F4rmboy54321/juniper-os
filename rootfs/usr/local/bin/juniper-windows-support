@@ -1,0 +1,148 @@
+#!/usr/bin/python3
+"""Add Windows program support (Wine) to Juniper.
+
+    juniper-windows-support [--file PROGRAM.exe]   ask first, then add it
+    juniper-windows-support --install              add it without asking
+"""
+
+import os
+import subprocess
+import sys
+
+sys.path.insert(0, "/usr/local/lib/juniper")
+import gi  # noqa: E402
+gi.require_version("Gtk", "3.0")
+from gi.repository import GLib, Gtk  # noqa: E402
+
+import juniper_apps as apps  # noqa: E402
+import juniper_ui as ui  # noqa: E402
+
+args = sys.argv[1:]
+FILE = args[args.index("--file") + 1] if "--file" in args and len(args) > args.index("--file") + 1 else None
+ASK = "--install" not in args
+
+
+class Window(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="Windows programs")
+        self.set_default_size(520, -1)
+        self.set_resizable(False)
+        self.set_position(Gtk.WindowPosition.CENTER)
+        self.set_icon_name("wine")
+        self.connect("destroy", Gtk.main_quit)
+        ui.install_css(self)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12)
+        box.set_border_width(24)
+        self.add(box)
+        top = Gtk.Box(spacing=16)
+        img = Gtk.Image.new_from_icon_name("application-x-executable", Gtk.IconSize.DIALOG)
+        img.set_pixel_size(56)
+        top.pack_start(img, False, False, 0)
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.title = Gtk.Label(xalign=0)
+        self.title.set_markup("<span size='large' weight='bold'>Add Windows program support?</span>")
+        text.pack_start(self.title, False, False, 0)
+        self.body = Gtk.Label(xalign=0)
+        self.body.set_line_wrap(True)
+        self.body.set_max_width_chars(48)
+        name = os.path.basename(FILE) if FILE else "Windows programs (.exe files)"
+        self.body.set_text(
+            f"To open {name}, Juniper needs to add Windows program support first. "
+            f"It downloads {apps.WINE_DOWNLOAD} and uses {apps.WINE_SPACE} of space. "
+            "You need to be connected to the internet.")
+        text.pack_start(self.body, False, False, 0)
+        top.pack_start(text, True, True, 0)
+        box.pack_start(top, False, False, 0)
+        self.bar = Gtk.ProgressBar()
+        self.bar.set_no_show_all(True)
+        box.pack_start(self.bar, False, False, 0)
+        self.status = Gtk.Label(xalign=0)
+        self.status.get_style_context().add_class("j-dim")
+        self.status.set_ellipsize(3)
+        self.status.set_no_show_all(True)
+        box.pack_start(self.status, False, False, 0)
+        buttons = Gtk.Box(spacing=8)
+        buttons.set_halign(Gtk.Align.END)
+        self.later = Gtk.Button(label="Add later")
+        self.later.connect("clicked", lambda *_: self.destroy())
+        self.add_btn = Gtk.Button(label="Add now")
+        self.add_btn.get_style_context().add_class("suggested-action")
+        self.start_handler = self.add_btn.connect("clicked", lambda *_: self.start())
+        buttons.pack_start(self.later, False, False, 0)
+        buttons.pack_start(self.add_btn, False, False, 0)
+        box.pack_start(buttons, False, False, 0)
+        self.show_all()
+        if not apps.wine_supported():
+            self.title.set_markup("<span size='large' weight='bold'>Windows programs can't run here</span>")
+            self.body.set_text("Windows programs only work on 64-bit PCs. This device uses a "
+                               "different kind of processor.")
+            self.add_btn.hide()
+            self.later.set_label("Close")
+        elif apps.wine_installed():
+            self.finish(0)
+        elif not ASK:
+            self.start()
+
+    def start(self):
+        self.add_btn.set_sensitive(False)
+        self.later.set_sensitive(False)
+        self.title.set_markup("<span size='large' weight='bold'>Adding Windows program support…</span>")
+        self.body.set_text("This can take several minutes. You can keep using your device.")
+        self.bar.show()
+        self.status.show()
+        self.status.set_text("Waiting for your password…")
+        GLib.timeout_add(150, self.pulse)
+        self.pulsing = True
+
+        def progress(fraction, text):
+            GLib.idle_add(self.progress, fraction, text)
+
+        ui.background(lambda: apps.run_admin(["wine"], progress), self.finish)
+
+    def pulse(self):
+        if self.pulsing:
+            self.bar.pulse()
+        return self.pulsing
+
+    def progress(self, fraction, text):
+        if fraction is not None:
+            self.pulsing = False
+            self.bar.set_fraction(min(1.0, fraction))
+        if text:
+            self.status.set_text(text)
+
+    def finish(self, code):
+        self.pulsing = False
+        self.later.set_sensitive(True)
+        if code == 0:
+            self.bar.set_fraction(1.0)
+            self.title.set_markup("<span size='large' weight='bold'>Windows programs are ready</span>")
+            self.body.set_text("You can now open .exe and .msi files by double-clicking them.")
+            self.status.hide()
+            self.later.set_label("Close")
+            if FILE:
+                self.add_btn.set_label("Open " + os.path.basename(FILE))
+                self.add_btn.set_sensitive(True)
+                self.add_btn.disconnect(self.start_handler)
+                self.add_btn.connect("clicked", lambda *_: (subprocess.Popen(["juniper-run-exe", FILE]),
+                                                            self.destroy()))
+                self.add_btn.show()
+            else:
+                self.add_btn.hide()
+        elif code in (126, 127):
+            self.title.set_markup("<span size='large' weight='bold'>Add Windows program support?</span>")
+            self.status.set_text("Cancelled.")
+            self.bar.hide()
+            self.add_btn.set_sensitive(True)
+        else:
+            self.title.set_markup("<span size='large' weight='bold'>That didn't work</span>")
+            self.body.set_text("Juniper couldn't add Windows program support. Check that you're "
+                               "connected to the internet, then try again.")
+            self.bar.hide()
+            self.add_btn.set_label("Try again")
+            self.add_btn.set_sensitive(True)
+
+
+if __name__ == "__main__":
+    Window()
+    Gtk.main()

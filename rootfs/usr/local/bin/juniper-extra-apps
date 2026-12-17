@@ -1,0 +1,102 @@
+#!/usr/bin/python3
+"""Pick and install extra recommended apps (Steam, Chromium, Heroic, ...)."""
+
+import sys
+
+sys.path.insert(0, "/usr/local/lib/juniper")
+import gi  # noqa: E402
+gi.require_version("Gtk", "3.0")
+from gi.repository import GLib, Gtk  # noqa: E402
+
+import juniper_apps as apps  # noqa: E402
+import juniper_ui as ui  # noqa: E402
+
+
+class Window(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="Recommended apps")
+        self.set_default_size(620, 640)
+        self.set_icon_name("system-software-install")
+        self.connect("destroy", Gtk.main_quit)
+        ui.install_css(self)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        box.set_border_width(20)
+        self.add(box)
+        title = Gtk.Label(xalign=0)
+        title.set_markup("<span size='x-large' weight='bold'>Recommended apps</span>")
+        box.pack_start(title, False, False, 0)
+        sub = Gtk.Label(label="Popular apps that work well on Juniper. Tick the ones you want. "
+                              "You need to be connected to the internet.", xalign=0)
+        sub.set_line_wrap(True)
+        sub.get_style_context().add_class("j-dim")
+        box.pack_start(sub, False, False, 0)
+        self.picker = ui.AppPicker()
+        self.scroller = Gtk.ScrolledWindow()
+        self.scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.scroller.add(self.picker)
+        box.pack_start(self.scroller, True, True, 0)
+        self.bar = Gtk.ProgressBar()
+        self.bar.set_no_show_all(True)
+        box.pack_start(self.bar, False, False, 0)
+        self.status = Gtk.Label(xalign=0)
+        self.status.get_style_context().add_class("j-dim")
+        self.status.set_ellipsize(3)
+        box.pack_start(self.status, False, False, 0)
+        bottom = Gtk.Box(spacing=8)
+        bottom.set_halign(Gtk.Align.END)
+        close = Gtk.Button(label="Close")
+        close.connect("clicked", lambda *_: self.destroy())
+        self.go = Gtk.Button(label="Install selected")
+        self.go.get_style_context().add_class("suggested-action")
+        self.go.connect("clicked", self.install)
+        bottom.pack_start(close, False, False, 0)
+        bottom.pack_start(self.go, False, False, 0)
+        box.pack_start(bottom, False, False, 0)
+        self.show_all()
+
+    def install(self, _b):
+        ids = self.picker.selected()
+        if not ids:
+            self.status.set_text("Tick at least one app first.")
+            return
+        self.go.set_sensitive(False)
+        self.picker.set_sensitive(False)
+        self.bar.show()
+        self.bar.set_fraction(0)
+        self.status.set_text("Waiting for your password…")
+        self.pulsing = True
+        GLib.timeout_add(150, lambda: self.pulsing and (self.bar.pulse() or True))
+
+        def progress(fraction, text):
+            def update():
+                if fraction is not None:
+                    self.pulsing = False
+                    self.bar.set_fraction(min(1.0, fraction))
+                if text:
+                    self.status.set_text(text)
+            GLib.idle_add(update)
+
+        def done(code):
+            self.pulsing = False
+            self.go.set_sensitive(True)
+            if code == 0:
+                self.bar.set_fraction(1.0)
+                self.status.set_text("Done! Your new apps are in the Start menu.")
+            elif code in (126, 127):
+                self.bar.hide()
+                self.status.set_text("Cancelled.")
+            else:
+                self.status.set_text("Some apps couldn't be installed. Check your internet connection "
+                                     "and try again.")
+            # show what's installed now
+            self.scroller.remove(self.scroller.get_child())
+            self.picker = ui.AppPicker()
+            self.scroller.add(self.picker)
+            self.scroller.show_all()
+
+        ui.background(lambda: apps.run_admin(["apps", *ids], progress), done)
+
+
+if __name__ == "__main__":
+    Window()
+    Gtk.main()

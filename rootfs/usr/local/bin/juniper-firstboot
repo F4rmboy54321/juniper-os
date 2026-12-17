@@ -2,8 +2,9 @@
 """Juniper first-boot setup ("Let's set up your device").
 
 Runs full screen the first time a freshly installed Juniper starts, before the
-login screen. Offers to join Wi-Fi, then asks for time zone, name, username,
-password and device name, and creates the account.
+login screen. Sets up the mouse and touchpad, offers to join Wi-Fi, asks for
+time zone, name, username, password and device name, offers Windows program
+support, and creates the account.
 
     juniper-firstboot          (run by juniper-firstboot.service, as root)
     juniper-firstboot --test   (try it out; nothing is changed)
@@ -22,6 +23,7 @@ from gi.repository import GLib, Gtk  # noqa: E402
 
 TEST = "--test" in sys.argv
 FLAG = "/etc/juniper/firstboot"
+INPUT_TMP = "/run/juniper-firstboot-input.conf" if not TEST else "/tmp/juniper-firstboot-input.conf"
 GROUPS = ["sudo", "adm", "audio", "video", "plugdev", "netdev", "bluetooth",
           "lpadmin", "gpio", "input", "render", "users", "dialout"]
 USERNAME_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
@@ -169,6 +171,15 @@ class Setup(Gtk.Window):
         p.pack_start(s, False, False, 0)
         self.add_page(p, "welcome", next_label="Get started")
 
+        # 2. mouse and touchpad
+        try:
+            import juniper_input as inp
+            self.inp = inp
+        except Exception:  # noqa: BLE001
+            self.inp = None
+        if self.inp is not None:
+            self.build_mouse_page()
+
         # 2. Wi-Fi (optional; only on devices that have Wi-Fi)
         try:
             import juniper_net
@@ -192,7 +203,7 @@ class Setup(Gtk.Window):
             p.pack_start(scroller, True, True, 0)
             self.add_page(p, "wifi", next_label="Next")
 
-        # 3. time zone
+        # 4. time zone
         p = self.page("Where are you?", "This sets your clock and time zone.")
         self.zones = timezones()
         self.region = Gtk.ComboBoxText()
@@ -212,7 +223,7 @@ class Setup(Gtk.Window):
             self.city.set_active(0)
         self.add_page(p, "timezone")
 
-        # 4. who
+        # 5. who
         p = self.page("Who's going to use this device?",
                       "This is the name you'll see on the login screen.")
         self.fullname = self.field(p, "Your name", Gtk.Entry(placeholder_text="e.g. Sam Smith"))
@@ -225,7 +236,7 @@ class Setup(Gtk.Window):
                                                            or self.username_touched))
         self.add_page(p, "who", check=self.check_who)
 
-        # 5. password
+        # 6. password
         p = self.page("Create a password",
                       "You'll type this to sign in, and when the screen has been locked.")
         self.pw1 = self.field(p, "Password", Gtk.Entry(visibility=False, input_purpose=Gtk.InputPurpose.PASSWORD))
@@ -236,14 +247,61 @@ class Setup(Gtk.Window):
         p.pack_start(show, False, False, 0)
         self.add_page(p, "password", check=self.check_password)
 
-        # 6. device name
+        # 7. device name
         p = self.page("Name your device",
                       "Other devices on your network will see this name.")
         default = "orange-juniper" if self.ed.get("id") == "orange" else "juniper-pc"
         self.hostname = self.field(p, "Device name", Gtk.Entry(text=default))
-        self.add_page(p, "device", check=self.check_hostname, next_label="Finish")
 
-        # 7. working / done
+        # 8. Windows programs (64-bit PCs only)
+        self.add_wine = False
+        try:
+            import juniper_apps
+            self.apps = juniper_apps
+            wine_ok = juniper_apps.wine_supported() and not juniper_apps.wine_installed()
+        except Exception:  # noqa: BLE001
+            wine_ok = False
+        if wine_ok:
+            self.add_page(p, "device", check=self.check_hostname)
+            p = self.page("Do you want to run Windows programs?",
+                          "Juniper can open many Windows programs (.exe files) with a double-click. "
+                          f"Adding this downloads {juniper_apps.WINE_DOWNLOAD} and uses "
+                          f"{juniper_apps.WINE_SPACE} of space.")
+            now = Gtk.RadioButton.new_with_label(None, "Add now (needs an internet connection)")
+            later = Gtk.RadioButton.new_with_label_from_widget(now, "Add later. You'll be asked "
+                                                                    "the first time you open an .exe file, "
+                                                                    "or you can add it in Settings > Apps")
+            later.set_active(True)
+            now.connect("toggled", lambda b: setattr(self, "add_wine", b.get_active()))
+            p.pack_start(now, False, False, 0)
+            p.pack_start(later, False, False, 0)
+            self.add_page(p, "wine")
+        else:
+            self.add_page(p, "device", check=self.check_hostname)
+
+        # 9. extra recommended apps (none selected to start with)
+        self.picker = None
+        try:
+            import juniper_ui
+            juniper_ui.install_css(self)
+            self.picker = juniper_ui.AppPicker(show_installed=False)
+        except Exception:  # noqa: BLE001
+            pass
+        if self.picker is not None and self.picker.checks:
+            p = self.page("Extra apps you might like",
+                          "Nothing is selected. Tick any you want and Juniper will add them at the end "
+                          "of setup (you need internet). You can also add them later in Settings > Apps.")
+            scroller = Gtk.ScrolledWindow()
+            scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            scroller.set_min_content_height(280)
+            scroller.add(self.picker)
+            p.pack_start(scroller, True, True, 0)
+            self.add_page(p, "apps", next_label="Finish")
+        else:
+            key, check, _l = self.pages[-1]
+            self.pages[-1] = (key, check, "Finish")
+
+        # 10. working / done
         p = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
         p.set_valign(Gtk.Align.CENTER)
         self.spinner = Gtk.Spinner()
@@ -256,6 +314,61 @@ class Setup(Gtk.Window):
         self.done_sub.get_style_context().add_class("oobe-sub")
         p.pack_start(self.done_sub, False, False, 0)
         self.add_page(p, "working", next_label="Start using " + name)
+
+    def build_mouse_page(self):
+        inp = self.inp
+        p = self.page("Set up your mouse and touchpad",
+                      "Change these until moving and scrolling feel right. "
+                      "You can change them later in Settings > Cursor controls.")
+        grid = Gtk.Grid(column_spacing=24, row_spacing=14)
+        row = 0
+
+        def add(label, widget):
+            nonlocal row
+            lb = Gtk.Label(label=label, xalign=0)
+            grid.attach(lb, 0, row, 1, 1)
+            widget.set_halign(Gtk.Align.START)
+            grid.attach(widget, 1, row, 1, 1)
+            row += 1
+
+        def save(kind, key, value):
+            inp.save(kind, key, value, path=INPUT_TMP)
+
+        def combo(options, active, kind, key):
+            c = Gtk.ComboBoxText()
+            for k, t in options:
+                c.append(k, t)
+            c.set_active_id(active)
+            c.connect("changed", lambda w: save(kind, key, w.get_active_id()))
+            return c
+
+        def speed(kind):
+            sc = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, -1, 1, 0.1)
+            sc.set_value(0)
+            sc.set_draw_value(False)
+            sc.set_size_request(260, -1)
+            sc.add_mark(0, Gtk.PositionType.BOTTOM, None)
+            sc.connect("value-changed", lambda w: save(kind, "speed", f"{w.get_value():.2f}"))
+            return sc
+
+        m = inp.DEFAULTS["mouse"]
+        add("Pointer speed", speed("mouse"))
+        add("Primary mouse button", combo([("no", "Left"), ("yes", "Right")], m["left_handed"],
+                                          "mouse", "left_handed"))
+        add("Mouse scroll direction", combo(inp.SCROLL_CHOICES, m["natural"], "mouse", "natural"))
+        if inp.has_touchpad() or (TEST and "--touchpad" in sys.argv):
+            t = inp.DEFAULTS["touchpad"]
+            tap = Gtk.Switch(active=True)
+            tap.connect("notify::active", lambda w, _p: save("touchpad", "tap", "yes" if w.get_active() else "no"))
+            add("Tap to click", tap)
+            add("Touchpad scroll direction", combo(inp.SCROLL_CHOICES, t["natural"], "touchpad", "natural"))
+            add("Touchpad speed", speed("touchpad"))
+        p.pack_start(grid, False, False, 0)
+        try:
+            inp.apply(INPUT_TMP)            # Juniper's defaults right away (tap to click)
+        except Exception:  # noqa: BLE001
+            pass
+        self.add_page(p, "mouse")
 
     def add_page(self, widget, key, check=None, next_label="Next"):
         self.stack.add_named(widget, key)
@@ -347,6 +460,12 @@ class Setup(Gtk.Window):
                      "-c", self.fullname.get_text().strip(),
                      *(["-G", ",".join(groups)] if groups else []), user)
             self.run("chpasswd", data=f"{user}:{self.pw1.get_text()}\n")
+            if os.path.exists(INPUT_TMP):
+                # the mouse and touchpad choices become the new account's settings
+                home = os.path.expanduser(f"~{user}")
+                self.run("install", "-D", "-m", "644", "-o", user, "-g", user, INPUT_TMP,
+                         f"{home}/.config/juniper/input.conf")
+                self.run("chown", f"{user}:{user}", f"{home}/.config", f"{home}/.config/juniper")
             if not TEST:
                 open("/etc/hostname", "w").write(host + "\n")
                 hosts = open("/etc/hosts").read()
@@ -356,12 +475,42 @@ class Setup(Gtk.Window):
                     hosts += f"127.0.1.1\t{host}\n"
                 open("/etc/hosts", "w").write(hosts)
                 subprocess.run(["hostname", host])
+            wine_msg = None
+            if self.add_wine:
+                GLib.idle_add(self.done_title.set_text, "Adding Windows program support…")
+                if TEST:
+                    print("[test] would add Windows program support")
+                else:
+                    def progress(fraction, text):
+                        msg = text or ""
+                        if fraction is not None:
+                            msg = f"{int(fraction * 100)}%  {msg}"
+                        GLib.idle_add(self.done_sub.set_text, msg[:90])
+                    if self.apps.run_admin(["wine"], progress, as_root=True) != 0:
+                        wine_msg = ("Windows program support couldn't be added (no internet?). "
+                                    "You can add it later in Settings > Apps.")
+            chosen = self.picker.selected() if self.picker is not None else []
+            if chosen:
+                GLib.idle_add(self.done_title.set_text, "Adding your apps…")
+                if TEST:
+                    print("[test] would install:", " ".join(chosen))
+                else:
+                    def progress2(fraction, text):
+                        msg = text or ""
+                        if fraction is not None:
+                            msg = f"{int(fraction * 100)}%  {msg}"
+                        GLib.idle_add(self.done_sub.set_text, msg[:90])
+                    if self.apps.run_admin(["apps", *chosen], progress2, as_root=True) != 0:
+                        extra = ("Some apps couldn't be added (no internet?). "
+                                 "You can add them later in Settings > Apps.")
+                        wine_msg = f"{wine_msg}\n{extra}" if wine_msg else extra
+            if not TEST:
                 os.remove(FLAG)
-            GLib.idle_add(self.finished, None)
+            GLib.idle_add(self.finished, None, wine_msg)
         except Exception as e:  # show the problem instead of hanging
             GLib.idle_add(self.finished, str(e))
 
-    def finished(self, err):
+    def finished(self, err, note=None):
         self.spinner.stop()
         self.spinner.hide()
         self.next.set_sensitive(True)
@@ -370,7 +519,8 @@ class Setup(Gtk.Window):
             self.done_sub.set_text(err + "\nPress the button to continue anyway.")
         else:
             self.done_title.set_text("You're all set!")
-            self.done_sub.set_text("Sign in with your new password on the next screen.")
+            self.done_sub.set_text((note + "\n" if note else "")
+                                   + "Sign in with your new password on the next screen.")
 
 
 if __name__ == "__main__":

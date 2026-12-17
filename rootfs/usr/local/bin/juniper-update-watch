@@ -1,0 +1,20 @@
+#!/bin/sh
+# Runs in the background after login: looks for updates as often as
+# Settings > Updates says, and shows a notification when there are some.
+sleep 120
+while xset q >/dev/null 2>&1; do
+    due=$(python3 -c 'import sys; sys.path.insert(0, "/usr/local/lib/juniper"); import juniper_updates as u; print("yes" if u.check_due() else "no")' 2>/dev/null)
+    if [ "$due" = yes ] && pkexec /usr/local/bin/juniper-update-check 2>/dev/null; then
+        apt=$(sed -n 's/^apt=//p' /var/lib/juniper/update-status)
+        jun=$(sed -n 's/^juniper=//p' /var/lib/juniper/update-status)
+        msg=""
+        [ -n "$jun" ] && msg="Juniper $jun is available. "
+        [ "${apt:-0}" -gt 0 ] && msg="$msg$apt app and system updates are ready to install."
+        if [ -n "$msg" ]; then
+            action=$(notify-send -a Updates -i system-software-update --wait -A open="Open Updates" \
+                "Updates are available" "$msg" 2>/dev/null)
+            [ "$action" = open ] && juniper-settings --page updates &
+        fi
+    fi
+    sleep 1800
+done

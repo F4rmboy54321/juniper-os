@@ -6,6 +6,9 @@
 #                                      by phone/juniper-phone.sh
 #   sudo ./juniper-setup.sh --image    while building an .iso/.img (no user
 #                                      yet: first boot asks for one)
+#   sudo ./juniper-setup.sh --update   update an installed Juniper to this
+#                                      version (used by Settings > Updates;
+#                                      keeps everyone's settings)
 # Options:
 #   --edition juniper|orange   Juniper (blue, PCs) or Orange Juniper (orange,
 #                              Orange Pi). Default: orange on an Orange Pi.
@@ -20,6 +23,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --phone) MODE=phone ;;
         --image) MODE=image; ASSUME_YES=yes ;;
+        --update) MODE=update; ASSUME_YES=yes ;;
         --edition) EDITION="$2"; shift ;;
         --yes|-y) ASSUME_YES=yes ;;
         --no-apt) DO_APT=no ;;
@@ -36,6 +40,9 @@ warn() { printf '\033[1;33m!!\033[0m %s\n' "$*"; }
 [ "$(id -u)" -eq 0 ] || { echo "Please run with sudo:  sudo $0 $*"; exit 1; }
 
 # ------------------------------------------------------------- edition ----
+if [ -z "$EDITION" ] && [ -f /etc/juniper/edition.conf ] && [ "$MODE" = update ]; then
+    EDITION="$(sed -n 's/^id *= *//p' /etc/juniper/edition.conf)"
+fi
 if [ -z "$EDITION" ]; then
     EDITION=juniper
     grep -qi "orange pi" /proc/device-tree/model 2>/dev/null && EDITION=orange
@@ -50,7 +57,7 @@ esac
 echo "Edition: $ED_NAME"
 
 # ---------------------------------------------------------------- user ----
-if [ "$MODE" != image ]; then
+if [ "$MODE" != image ] && [ "$MODE" != update ]; then
     if [ -z "$TARGET_USER" ]; then
         TARGET_USER="${SUDO_USER:-}"
         [ "$TARGET_USER" = root ] && TARGET_USER=""
@@ -89,10 +96,11 @@ pkgs_device=(
     lightdm slick-greeter lightdm-gtk-greeter light-locker mate-polkit
     network-manager network-manager-gnome bluez blueman rfkill
     pipewire-pulse wireplumber systemd-timesyncd brightnessctl locales
+    xfce4-power-manager power-profiles-daemon
 )
 pkgs_orange=(python3-libgpiod gpiod)
-# Windows programs (.exe) on 64-bit PCs. 32-bit programs need the i386 parts.
-pkgs_wine=(wine wine64 wine32:i386 fonts-wine)
+# Windows program support (Wine) is not installed here: it's offered in
+# first-boot setup, in Settings > Apps, and when you open an .exe file.
 
 # A package counts only if apt can actually install it (not just knows the name)
 available() {
@@ -110,13 +118,6 @@ if [ "$DO_APT" = yes ]; then
     want=("${pkgs_core[@]}")
     [ "$MODE" = phone ] || want+=("${pkgs_device[@]}")
     [ "$MODE" != phone ] && [ "$EDITION" = orange ] && want+=("${pkgs_orange[@]}")
-    if [ "$MODE" != phone ] && [ "$(dpkg --print-architecture)" = amd64 ]; then
-        if ! dpkg --print-foreign-architectures | grep -qx i386; then
-            dpkg --add-architecture i386
-            apt-get update
-        fi
-        want+=("${pkgs_wine[@]}")
-    fi
     for b in firefox-esr chromium firefox; do
         if available "$b"; then want+=("$b"); break; fi
     done
@@ -162,8 +163,9 @@ mkdir -p /etc/xdg/juniper/autostart
 for a in nm-applet blueman; do
     printf '[Desktop Entry]\nType=Application\nName=%s\nHidden=true\n' "$a" > "/etc/xdg/juniper/autostart/$a.desktop"
 done
-# Windows programs open with Wine (64-bit PCs)
-if command -v wine >/dev/null; then
+# Windows programs (.exe) open with Wine on 64-bit PCs; if Wine isn't added
+# yet, opening one offers to add it.
+if [ "$MODE" != phone ] && [ "$(dpkg --print-architecture)" = amd64 ]; then
     mkdir -p /etc/xdg
     touch /etc/xdg/mimeapps.list
     grep -q '^\[Default Applications\]' /etc/xdg/mimeapps.list || echo '[Default Applications]' >> /etc/xdg/mimeapps.list
@@ -215,7 +217,7 @@ if [ "$MODE" != phone ]; then
         # the front button (Orange Juniper only)
         groupadd -f -r gpio          # system group, so it never takes the first user's GID 1000
         [ -n "$TARGET_USER" ] && usermod -aG gpio "$TARGET_USER"
-        if [ "$MODE" = device ]; then
+        if [ "$MODE" = device ] || [ "$MODE" = update ]; then
             udevadm control --reload 2>/dev/null || true
             udevadm trigger --subsystem-match=gpio 2>/dev/null || true
         fi
@@ -318,6 +320,7 @@ say "$ED_NAME is installed!"
 case "$MODE" in
     phone)  echo "Start it from Termux with:  juniper" ;;
     image)  echo "Image is ready; first boot will ask for a name and password." ;;
+    update) echo "Juniper is up to date. Restart to finish." ;;
     device) echo "Restart to start using it:  sudo reboot"
             echo "You'll sign in with your account's password on the new login screen."
             [ "$EDITION" = orange ] && echo "Then set up the front button:  sudo juniper-button-finder"

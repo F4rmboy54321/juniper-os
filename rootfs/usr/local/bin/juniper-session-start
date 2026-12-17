@@ -6,7 +6,11 @@ juniper-settings --login
 (sleep 2; juniper-start --background) &   # after the window effects have started
 # 3. Mouse and touchpad settings for devices that are plugged in later.
 juniper-input-watch &
-# 4. Orange Juniper only: the front-button service (needs GPIO pins).
+# 4. Energy saver (turns itself on at the battery level chosen in Settings)
+#    and the update checker (Settings > Updates).
+juniper-power watch &
+juniper-update-watch &
+# 5. Orange Juniper only: the front-button service (needs GPIO pins).
 if grep -qE '^id *= *orange' /etc/juniper/edition.conf 2>/dev/null && [ -e /dev/gpiochip0 ]; then
     pkill -u "$(id -u)" -f '/usr/local/bin/juniper-button$' 2>/dev/null
     exec /usr/local/bin/juniper-button >"${XDG_RUNTIME_DIR:-/tmp}/juniper-button.log" 2>&1

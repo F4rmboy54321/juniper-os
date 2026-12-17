@@ -1,8 +1,8 @@
 #!/usr/bin/python3
 """Juniper Settings: a Windows 11-style settings app for Juniper OS.
 
-GUI:   juniper-settings [--page connections|display|personalization|cursor|
-                                 language|button|about]
+GUI:   juniper-settings [--page home|connections|display|personalization|cursor|
+                                 power|apps|language|updates|button|about]
 CLI:   juniper-settings --apply-mode light|dark [blue|orange|green|purple]
        juniper-settings --set-wallpaper FILE
        juniper-settings --login           (run by the session at every login)
@@ -386,59 +386,9 @@ def backlight():
 
 
 # ========================================================= mouse/touchpad ==
-def pointer_devices():
-    code, out = run(["xinput", "list"])
-    devs = []
-    for line in out.splitlines() if code == 0 else []:
-        m = re.search(r"\u21b3\s+(.*?)\s+id=(\d+)\s+\[slave\s+pointer", line)
-        if not m or "XTEST" in m[1]:
-            continue
-        _c, props = run(["xinput", "list-props", m[2]])
-        names = {re.sub(r"\s*\(\d+\):.*$", "", p).strip() for p in props.splitlines()[1:]}
-        if "libinput Accel Speed" not in names and "libinput Tapping Enabled" not in names:
-            continue                         # not a real mouse (e.g. power button)
-        devs.append({"id": m[2], "name": m[1], "touchpad": "libinput Tapping Enabled" in names,
-                     "props": names})
-    return devs
-
-
-INPUT_DEFAULTS = {
-    "mouse": {"speed": "0", "left_handed": "no", "natural": "no"},
-    "touchpad": {"enabled": "yes", "speed": "0", "tap": "yes", "natural": "yes",
-                 "two_finger": "yes", "dwt": "yes"},
-}
-
-
-def input_settings(kind):
-    s = dict(INPUT_DEFAULTS[kind])
-    s.update(read_ini(INPUT_CONF, kind))
-    return s
-
-
 def apply_input():
-    if not shutil.which("xinput"):
-        return
-    yes = lambda v: "1" if v in ("yes", "true", "1") else "0"  # noqa: E731
-    for d in pointer_devices():
-        s = input_settings("touchpad" if d["touchpad"] else "mouse")
-        props = [("libinput Accel Speed", [s["speed"]]),
-                 ("libinput Natural Scrolling Enabled", [yes(s["natural"])])]
-        if d["touchpad"]:
-            props += [("libinput Tapping Enabled", [yes(s["tap"])]),
-                      ("libinput Disable While Typing Enabled", [yes(s["dwt"])]),
-                      ("libinput Scroll Method Enabled",
-                       ["1", "0", "0"] if s["two_finger"] == "yes" else ["0", "1", "0"]),
-                      ("Device Enabled", [yes(s["enabled"])])]
-        else:
-            props += [("libinput Left Handed Enabled", [yes(s["left_handed"])])]
-        for prop, values in props:
-            if prop in d["props"] or prop == "Device Enabled":
-                subprocess.run(["xinput", "set-prop", d["id"], prop, *values], capture_output=True)
-
-
-def save_input(kind, key, value):
-    write_ini(INPUT_CONF, kind, {key: value})
-    apply_input()
+    import juniper_input
+    juniper_input.apply()
 
 
 # ===================================================== language & region ==
@@ -510,6 +460,37 @@ def set_layout(code):
     subprocess.run(["setxkbmap", code], capture_output=True)
 
 
+# ======================================================= change history ===
+HISTORY = os.path.join(CONF_DIR, "settings-history.json")
+RECOMMENDED_DEFAULTS = [("Choose your mode", "personalization"), ("Wi-Fi", "connections"),
+                        ("Display resolution", "display"), ("Text size", "personalization"),
+                        ("Power mode", "power"), ("Look for updates automatically", "updates")]
+
+
+def read_history():
+    import json
+    try:
+        return json.load(open(HISTORY))
+    except (OSError, ValueError):
+        return {}
+
+
+def note_change(title, page_key):
+    """Remember which settings get changed, for the Home page."""
+    import json
+    import time
+    hist = read_history()
+    item = hist.get(title, {"page": page_key, "count": 0, "last": 0})
+    if time.time() - item["last"] > 3:          # a slider being dragged counts once
+        item["count"] += 1
+    item.update(page=page_key, last=time.time())
+    hist[title] = item
+    os.makedirs(CONF_DIR, exist_ok=True)
+    with open(HISTORY + ".tmp", "w") as f:
+        json.dump(hist, f)
+    os.replace(HISTORY + ".tmp", HISTORY)
+
+
 # ==================================================================== GUI ===
 BUTTON_ACTIONS = [
     ("none", "Do nothing"), ("start-menu", "Open the Start menu"),
@@ -529,6 +510,12 @@ def run_gui(argv):
     from gi.repository import Gio, GLib, Gtk, Pango
     import juniper_ui as ui
     import juniper_settings_index as settings_index
+    import juniper_input as inp
+    import juniper_power as power
+    import juniper_updates as upd
+    import juniper_apps as apps
+    building = {"page": "home"}       # which page is being built (for history)
+    app_ref = {}
 
     GLib.set_prgname("juniper-settings")
     GLib.set_application_name("Settings")
@@ -560,7 +547,26 @@ def run_gui(argv):
         if widget:
             widget.set_valign(Gtk.Align.CENTER)
             box.pack_end(widget, False, False, 0)
+            track(widget, title, building["page"])
         return box
+
+    def track(widget, title, page_key):
+        """Changing this control counts as changing the setting `title`."""
+        note = lambda *_: note_change(title, page_key)  # noqa: E731
+        if isinstance(widget, (Gtk.Scale, Gtk.SpinButton)):
+            widget.connect("value-changed", note)
+        elif isinstance(widget, Gtk.Switch):
+            widget.connect("notify::active", note)
+        elif isinstance(widget, Gtk.ComboBox):
+            widget.connect("changed", note)
+        elif isinstance(widget, Gtk.ToggleButton):
+            widget.connect("toggled", lambda b: b.get_active() and note())
+        elif isinstance(widget, Gtk.Button):
+            if not getattr(widget, "is_link", False):
+                widget.connect("clicked", note)
+        elif isinstance(widget, Gtk.Container):
+            for child in widget.get_children():
+                track(child, title, page_key)
 
     def panel_card(child):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -601,8 +607,19 @@ def run_gui(argv):
 
     def link_button(text, cmd):
         b = Gtk.Button(label=text)
+        b.is_link = True
         b.connect("clicked", lambda *_: subprocess.Popen(cmd, start_new_session=True))
         return b
+
+    def open_page_button(key, text="Open"):
+        b = Gtk.Button(label=text)
+        b.is_link = True
+        b.connect("clicked", lambda *_: app_ref["app"].show_page(key))
+        return b
+
+    def clear(box):
+        for child in box.get_children():
+            box.remove(child)
 
     def info(parent, text, secondary=None):
         dlg = Gtk.MessageDialog(transient_for=parent, modal=True, message_type=Gtk.MessageType.INFO,
@@ -870,33 +887,33 @@ def run_gui(argv):
             sc.set_draw_value(False)
             sc.set_size_request(220, -1)
             sc.add_mark(0, Gtk.PositionType.BOTTOM, None)
-            sc.connect("value-changed", lambda s: save_input(kind, "speed", f"{s.get_value():.2f}"))
+            sc.connect("value-changed", lambda s: inp.save(kind, "speed", f"{s.get_value():.2f}"))
             return sc
 
         def toggle(kind, key, value):
-            return switch(value == "yes", lambda on: save_input(kind, key, "yes" if on else "no"))
+            return switch(value == "yes", lambda on: inp.save(kind, key, "yes" if on else "no"))
 
         def rebuild(*_):
-            for child in content.get_children():
-                content.remove(child)
-            devs = pointer_devices()
-            m = input_settings("mouse")
+            clear(content)
+            building["page"] = "cursor"
+            m = inp.settings("mouse")
             content.pack_start(heading("Mouse"), False, False, 0)
             content.pack_start(card("Pointer speed", "How fast the pointer moves", speed("mouse", m["speed"]),
                                     "input-mouse"), False, False, 0)
             content.pack_start(card("Primary mouse button", None,
                                     combo([("no", "Left"), ("yes", "Right")], m["left_handed"],
-                                          lambda v: save_input("mouse", "left_handed", v))), False, False, 0)
-            content.pack_start(card("Natural scrolling", "Content moves the same way as the scroll wheel",
-                                    toggle("mouse", "natural", m["natural"])), False, False, 0)
+                                          lambda v: inp.save("mouse", "left_handed", v))), False, False, 0)
+            content.pack_start(card("Scroll direction", "Which way the page moves when you turn the scroll wheel",
+                                    combo(inp.SCROLL_CHOICES, m["natural"],
+                                          lambda v: inp.save("mouse", "natural", v))), False, False, 0)
             dct = xfconf("xsettings", "/Net/DoubleClickTime") or "400"
             content.pack_start(card("Double-click speed", "How quickly you need to click twice",
                                     combo([("250", "Fast"), ("400", "Normal"), ("600", "Slow"), ("800", "Slowest")],
                                           dct, lambda v: xfconf("xsettings", "/Net/DoubleClickTime", v, "int"))),
                                False, False, 0)
             content.pack_start(heading("Touchpad"), False, False, 0)
-            if any(d["touchpad"] for d in devs):
-                t = input_settings("touchpad")
+            if inp.has_touchpad():
+                t = inp.settings("touchpad")
                 content.pack_start(card("Touchpad", "Turn the touchpad on or off",
                                         toggle("touchpad", "enabled", t["enabled"]), "input-touchpad"),
                                    False, False, 0)
@@ -905,8 +922,9 @@ def run_gui(argv):
                                         toggle("touchpad", "tap", t["tap"])), False, False, 0)
                 content.pack_start(card("Scroll with two fingers", "Otherwise, scroll along the right edge",
                                         toggle("touchpad", "two_finger", t["two_finger"])), False, False, 0)
-                content.pack_start(card("Natural scrolling", "Content moves the same way as your fingers",
-                                        toggle("touchpad", "natural", t["natural"])), False, False, 0)
+                content.pack_start(card("Touchpad scroll direction", "Which way the page moves when you scroll",
+                                        combo(inp.SCROLL_CHOICES, t["natural"],
+                                              lambda v: inp.save("touchpad", "natural", v))), False, False, 0)
                 content.pack_start(card("Turn off while typing", "Avoid moving the pointer by accident",
                                         toggle("touchpad", "dwt", t["dwt"])), False, False, 0)
             else:
@@ -923,6 +941,460 @@ def run_gui(argv):
             return False
 
         sw.connect("map", rebuild)
+        return sw
+
+    # ------------------------------------------------------------------ home
+    def home_page(win):
+        import time
+        sw, vb = page("Home")
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        vb.pack_start(content, False, False, 0)
+
+        def ago(ts):
+            secs = time.time() - ts
+            if secs < 90:
+                return "just now"
+            if secs < 3600:
+                return f"{int(secs // 60)} minutes ago"
+            if secs < 86400:
+                h = int(secs // 3600)
+                return "1 hour ago" if h == 1 else f"{h} hours ago"
+            d = int(secs // 86400)
+            return "yesterday" if d == 1 else f"{d} days ago"
+
+        def page_name(key):
+            return next((t for k, t, _i, _b in pages if k == key), key.capitalize())
+
+        def page_icon(key):
+            return next((i for k, _t, i, _b in pages if k == key), "preferences-system")
+
+        def rebuild(*_):
+            clear(content)
+            # this device
+            top = Gtk.Box(spacing=16)
+            top.get_style_context().add_class("juniper-card")
+            img = Gtk.Image.new_from_icon_name("computer", Gtk.IconSize.DIALOG)
+            img.set_pixel_size(56)
+            top.pack_start(img, False, False, 0)
+            tb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            tb.set_valign(Gtk.Align.CENTER)
+            name = label(platform.node())
+            name.get_style_context().add_class("j-section-title")
+            tb.pack_start(name, False, False, 0)
+            try:
+                version = open(VERSION_FILE).read().strip()
+            except OSError:
+                version = ""
+            tb.pack_start(label(f"{edition()['name']} {version}", "juniper-dim"), False, False, 0)
+            top.pack_start(tb, True, True, 0)
+            b = power.battery()
+            if b:
+                bl = label(f"{b['percent']}%  \u00b7  {power.battery_text(b)}", "juniper-dim")
+                bl.set_valign(Gtk.Align.CENTER)
+                top.pack_end(bl, False, False, 0)
+            content.pack_start(top, False, False, 0)
+
+            hist = read_history()
+            items = sorted(hist.items(), key=lambda kv: -kv[1]["last"])
+            valid = {k for k, _t, _i, _b in pages}
+            items = [(t, h) for t, h in items if h.get("page") in valid]
+            content.pack_start(heading("Recently changed"), False, False, 0)
+            if items:
+                t, h = items[0]
+                content.pack_start(card(t, f"{page_name(h['page'])} \u00b7 changed {ago(h['last'])}",
+                                        open_page_button(h["page"]), page_icon(h["page"])), False, False, 0)
+            else:
+                content.pack_start(card("Nothing yet", "The last setting you change will show up here.",
+                                        None, "document-open-recent"), False, False, 0)
+
+            content.pack_start(heading("Recommended settings"), False, False, 0)
+            recent = items[0][0] if items else None
+            picks = [(t, h["page"], h["count"]) for t, h in sorted(hist.items(), key=lambda kv: -kv[1]["count"])
+                     if t != recent and h.get("page") in valid]
+            chosen = [(t, pg, f"You change this often ({c} times)") for t, pg, c in picks if c >= 2][:2]
+            for t, pg in RECOMMENDED_DEFAULTS:
+                if len(chosen) >= 2:
+                    break
+                if t != recent and t not in [c[0] for c in chosen] and pg in valid:
+                    chosen.append((t, pg, f"Popular in {page_name(pg)}"))
+            for t, pg, why in chosen:
+                content.pack_start(card(t, why, open_page_button(pg), page_icon(pg)), False, False, 0)
+
+            content.pack_start(heading("At a glance"), False, False, 0)
+            st = upd.read_status()
+            if st["juniper"]:
+                utext = f"Juniper {st['juniper']} is available"
+            elif st["apt"]:
+                utext = f"{st['apt']} updates are ready to install"
+            elif st["checked"]:
+                utext = "You're up to date"
+            else:
+                utext = None
+            content.pack_start(card("Updates", f"{utext} \u00b7 last checked: {upd.describe_time(st['checked'])}"
+                                    if utext else "Juniper hasn't looked for updates yet",
+                                    open_page_button("updates"), "system-software-update"), False, False, 0)
+            content.show_all()
+            return False
+
+        sw.connect("map", rebuild)
+        return sw
+
+    # ------------------------------------------------------ power & battery
+    def power_page(win):
+        sw, vb = page("Power & battery")
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        vb.pack_start(content, False, False, 0)
+        timer = {"id": None}
+
+        def battery_card(b):
+            box = Gtk.Box(spacing=16)
+            timer["card"] = box
+            box.get_style_context().add_class("juniper-card")
+            lvl = min(100, (b["percent"] + 5) // 10 * 10)
+            icon = f"battery-level-{lvl}{'-charging' if b['charging'] else ''}-symbolic"
+            img = Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.DIALOG)
+            img.set_pixel_size(48)
+            box.pack_start(img, False, False, 0)
+            tb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            pct = label(f"{b['percent']}%")
+            pct.get_style_context().add_class("juniper-page-title")
+            tb.pack_start(pct, False, False, 0)
+            tb.pack_start(label(power.battery_text(b), "juniper-dim"), False, False, 0)
+            box.pack_start(tb, True, True, 0)
+            return box
+
+        def rebuild(*_):
+            clear(content)
+            building["page"] = "power"
+            b = power.battery()
+            if b:
+                content.pack_start(battery_card(b), False, False, 0)
+            content.pack_start(heading("Power"), False, False, 0)
+            if power.has_power_modes():
+                content.pack_start(card("Power mode", "Balance speed and energy use",
+                                        combo(power.available_modes(), power.power_mode(), power.set_power_mode),
+                                        "power-profile-balanced-symbolic"), False, False, 0)
+            content.pack_start(card("Energy saver", "Use less power by dimming the screen and slowing things "
+                                                    "down a little" + (" so the battery lasts longer" if b else ""),
+                                    switch(power.saver_on(), power.set_saver), "battery-good-symbolic"),
+                               False, False, 0)
+            if b:
+                content.pack_start(card("Turn energy saver on automatically", None,
+                                        combo(power.SAVER_CHOICES, power.read_conf().get("saver_auto", "20"),
+                                              lambda v: power.write_conf(saver_auto=v))), False, False, 0)
+
+            content.pack_start(heading("Screen and sleep"), False, False, 0)
+            sources = [("ac", "when plugged in" if b else "")] + ([("battery", "on battery power")] if b else [])
+            for src, words in sources:
+                on_ac = src == "ac"
+                suffix = f" ({words})" if words else ""
+                off = power.xfpm_get(f"dpms-on-{src}-off", 10 if on_ac else 5)
+                content.pack_start(card("Turn off my screen after" + suffix, None,
+                                        combo(power.TIMES, off, lambda v, a=on_ac: power.set_screen_off(v, a)),
+                                        "video-display"), False, False, 0)
+                sleep = power.xfpm_get(f"inactivity-on-{src}", 30 if on_ac else 15)
+                content.pack_start(card("Put my device to sleep after" + suffix, None,
+                                        combo(power.TIMES, sleep, lambda v, a=on_ac: power.set_sleep_after(v, a)),
+                                        "weather-clear-night-symbolic"), False, False, 0)
+            if power.can_hibernate():
+                mode = power.xfpm_get("inactivity-sleep-mode-on-ac", power.DO_SUSPEND)
+                content.pack_start(card("When it's time to sleep",
+                                        "Hibernate saves everything to the disk and turns the device off "
+                                        "completely. It uses no power but takes longer to start.",
+                                        combo([("1", "Sleep"), ("2", "Hibernate")], mode,
+                                              lambda v: (power.set_sleep_mode(v, True),
+                                                         power.set_sleep_mode(v, False)))), False, False, 0)
+            else:
+                content.pack_start(card("Hibernate", "Not available on this device. It needs swap space at "
+                                                     "least as big as the memory.", None), False, False, 0)
+
+            content.pack_start(heading("Buttons" + (" and lid" if power.has_lid() else "")), False, False, 0)
+            choices = [("3", "Ask me what to do"), ("1", "Sleep")]
+            if power.can_hibernate():
+                choices.append(("2", "Hibernate"))
+            choices += [("4", "Shut down"), ("0", "Do nothing")]
+            content.pack_start(card("When I press the power button", None,
+                                    combo(choices, power.xfpm_get("power-button-action", 3),
+                                          lambda v: power.xfpm_set("power-button-action", v)),
+                                    "system-shutdown-symbolic"), False, False, 0)
+            if power.has_lid():
+                lid = [("1", "Sleep")] + ([("2", "Hibernate")] if power.can_hibernate() else []) + [
+                    ("3", "Lock the screen"), ("0", "Turn off the screen"), ("6", "Shut down"), ("4", "Do nothing")]
+                for src, words in sources:
+                    suffix = f" ({words})" if words else ""
+                    content.pack_start(card("When I close the lid" + suffix, None,
+                                            combo(lid, power.xfpm_get(f"lid-action-on-{src}", 1),
+                                                  lambda v, s=src: power.xfpm_set(f"lid-action-on-{s}", v))),
+                                       False, False, 0)
+            content.show_all()
+            return False
+
+        def tick():
+            b = power.battery()
+            if sw.get_mapped() and b and timer.get("card") is not None:
+                old = timer["card"]
+                parent = old.get_parent()
+                pos = parent.get_children().index(old)
+                parent.remove(old)
+                new = battery_card(b)
+                parent.pack_start(new, False, False, 0)
+                parent.reorder_child(new, pos)
+                new.show_all()
+            return sw.get_mapped()
+
+        def on_map(*_):
+            rebuild()
+            if power.battery():
+                timer["id"] = GLib.timeout_add_seconds(30, tick)
+
+        sw.connect("map", on_map)
+        return sw
+
+    # ------------------------------------------------------------------ apps
+    def apps_page(win):
+        sw, vb = page("Apps")
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        vb.pack_start(content, False, False, 0)
+        status = label("", "juniper-dim", wrap=True)
+        status.set_no_show_all(True)
+
+        def rebuild(*_):
+            clear(content)
+            building["page"] = "apps"
+            content.pack_start(heading("Windows programs"), False, False, 0)
+            if not apps.wine_supported():
+                content.pack_start(card("Windows program support",
+                                        "Windows programs (.exe) only work on 64-bit PCs.", None,
+                                        "application-x-executable"), False, False, 0)
+            elif apps.wine_installed():
+                rm = Gtk.Button(label="Remove")
+                rm.connect("clicked", remove_wine)
+                content.pack_start(card("Windows program support",
+                                        "Added. Double-click any .exe or .msi file to open it.", rm,
+                                        "application-x-executable"), False, False, 0)
+            else:
+                add = Gtk.Button(label="Add")
+                add.get_style_context().add_class("suggested-action")
+                add.connect("clicked", add_wine)
+                content.pack_start(card("Windows program support",
+                                        f"Open .exe and .msi files. Downloads {apps.WINE_DOWNLOAD} "
+                                        f"and uses {apps.WINE_SPACE} of space.", add,
+                                        "application-x-executable"), False, False, 0)
+            content.pack_start(status, False, False, 0)
+            content.pack_start(heading("Apps"), False, False, 0)
+            content.pack_start(card("Recommended apps", "Steam, Chromium, Heroic, VLC, LibreOffice and more",
+                                    link_button("Browse", ["juniper-extra-apps"]), "system-software-install"),
+                               False, False, 0)
+            content.pack_start(card("Default apps", "Choose which apps open your files, links and email",
+                                    link_button("Open", ["xfce4-mime-settings"]),
+                                    "preferences-desktop-default-applications"), False, False, 0)
+            content.pack_start(card("Startup apps", "Apps that start by themselves when you sign in",
+                                    link_button("Open", ["xfce4-session-settings"]), "system-run"),
+                               False, False, 0)
+            content.show_all()
+            return False
+
+        def add_wine(_b):
+            pid = subprocess.Popen(["juniper-windows-support", "--install"]).pid
+            GLib.child_watch_add(GLib.PRIORITY_DEFAULT, pid, lambda *_: rebuild())
+
+        def remove_wine(btn):
+            btn.set_sensitive(False)
+            status.set_text("Removing Windows program support…")
+            status.show()
+
+            def done(code):
+                status.set_text("Removed." if code == 0 else "" if code in (126, 127)
+                                else "Couldn't remove it. Please try again.")
+                rebuild()
+
+            ui.background(lambda: apps.run_admin(["wine-remove"], lambda *_: None), done)
+
+        sw.connect("map", rebuild)
+        return sw
+
+    # --------------------------------------------------------------- updates
+    def updates_page(win):
+        sw, vb = page("Updates")
+        state = {"busy": False}
+        content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        vb.pack_start(content, False, False, 0)
+
+        top = Gtk.Box(spacing=16)
+        top.get_style_context().add_class("juniper-card")
+        icon = Gtk.Image.new_from_icon_name("system-software-update", Gtk.IconSize.DIALOG)
+        icon.set_pixel_size(48)
+        top.pack_start(icon, False, False, 0)
+        tb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        tb.set_valign(Gtk.Align.CENTER)
+        title = label("")
+        title.get_style_context().add_class("j-section-title")
+        sub = label("", "juniper-dim", wrap=True)
+        tb.pack_start(title, False, False, 0)
+        tb.pack_start(sub, False, False, 0)
+        top.pack_start(tb, True, True, 0)
+        buttons = Gtk.Box(spacing=8)
+        buttons.set_valign(Gtk.Align.CENTER)
+        check_btn = Gtk.Button(label="Check for updates")
+        install_btn = Gtk.Button(label="Install updates")
+        install_btn.get_style_context().add_class("suggested-action")
+        juniper_btn = Gtk.Button(label="Get it")
+        juniper_btn.get_style_context().add_class("suggested-action")
+        restart_btn = Gtk.Button(label="Restart now")
+        restart_btn.get_style_context().add_class("suggested-action")
+        for w in (check_btn, install_btn, juniper_btn, restart_btn):
+            w.set_no_show_all(True)
+            buttons.pack_start(w, False, False, 0)
+        top.pack_end(buttons, False, False, 0)
+        bar = Gtk.ProgressBar()
+        bar.set_no_show_all(True)
+        progress_text = label("", "juniper-dim")
+        progress_text.set_no_show_all(True)
+        progress_text.set_ellipsize(Pango.EllipsizeMode.END)
+
+        def show_status():
+            st = upd.read_status()
+            if state["busy"]:
+                return
+            check_btn.show()
+            install_btn.set_visible(st["apt"] > 0)
+            install_btn.set_label(f"Install {st['apt']} updates" if st["apt"] > 1 else "Install update")
+            juniper_btn.set_visible(bool(st["juniper"]))
+            juniper_btn.set_label(f"Get Juniper {st['juniper']}" if st["juniper"] else "Get it")
+            if st["juniper"]:
+                title.set_text(f"Juniper {st['juniper']} is available")
+                icon.set_from_icon_name("software-update-available", Gtk.IconSize.DIALOG)
+            elif st["apt"]:
+                title.set_text(f"{st['apt']} updates are available" if st["apt"] > 1 else "1 update is available")
+                icon.set_from_icon_name("software-update-available", Gtk.IconSize.DIALOG)
+            elif st["checked"]:
+                title.set_text("You're up to date")
+                icon.set_from_icon_name("system-software-update", Gtk.IconSize.DIALOG)
+            else:
+                title.set_text("Juniper hasn't looked for updates yet")
+            text = f"Last checked: {upd.describe_time(st['checked'])}"
+            if st["error"]:
+                text += f". {st['error']}"
+            sub.set_text(text)
+
+        def busy(on, text=""):
+            state["busy"] = on
+            for w in (check_btn, install_btn, juniper_btn):
+                w.set_sensitive(not on)
+            if on:
+                title.set_text(text)
+                bar.show()
+                progress_text.show()
+                progress_text.set_text("")
+                bar.set_fraction(0)
+                state["pulse"] = GLib.timeout_add(150, lambda: state["busy"] and bar.get_fraction() == 0
+                                                  and (bar.pulse() or True))
+            else:
+                bar.hide()
+                progress_text.hide()
+
+        def progress(fraction, text):
+            def ui_update():
+                if fraction is not None:
+                    bar.set_fraction(min(1.0, max(0.01, fraction)))
+                if text:
+                    progress_text.set_text(text)
+            GLib.idle_add(ui_update)
+
+        def check(*_):
+            busy(True, "Checking for updates…")
+            ui.background(lambda: run(["pkexec", "/usr/local/bin/juniper-update-check"], 600)[0],
+                          lambda _c: (busy(False), show_status()))
+
+        def install(*_):
+            busy(True, "Installing updates…")
+            sub.set_text("This can take a while. You can keep using your device.")
+            ui.background(lambda: apps.run_admin(["upgrade"], progress),
+                          lambda c: (busy(False), show_status(),
+                                     c not in (0, 126, 127) and sub.set_text("Some updates couldn't be "
+                                                                             "installed. Try again later.")))
+
+        def get_juniper(*_):
+            st = upd.read_status()
+            busy(True, f"Installing Juniper {st['juniper']}…")
+            sub.set_text("Downloading and installing. This can take a few minutes.")
+
+            def done(code):
+                busy(False)
+                show_status()
+                if code == 0:
+                    title.set_text("Restart to finish updating")
+                    sub.set_text(f"Juniper {st['juniper']} is installed.")
+                    for w in (check_btn, install_btn, juniper_btn):
+                        w.hide()
+                    restart_btn.show()
+                elif code not in (126, 127):
+                    sub.set_text("Couldn't download the new version. Check your internet connection "
+                                 "and try again.")
+
+            ui.background(lambda: apps.run_admin(["juniper-update", st["juniper_tag"]], progress), done)
+
+        check_btn.connect("clicked", check)
+        install_btn.connect("clicked", install)
+        juniper_btn.connect("clicked", get_juniper)
+        restart_btn.connect("clicked", lambda *_: subprocess.Popen(["xfce4-session-logout", "--reboot"]))
+
+        content.pack_start(top, False, False, 0)
+        content.pack_start(bar, False, False, 0)
+        content.pack_start(progress_text, False, False, 0)
+
+        # automatic checks
+        building["page"] = "updates"
+        prefs = upd.user_settings()
+        content.pack_start(heading("Automatic updates"), False, False, 0)
+        custom_box = Gtk.Box(spacing=8)
+        spin = Gtk.SpinButton.new_with_range(1, 365, 1)
+        try:
+            spin.set_value(int(prefs["custom_number"]))
+        except ValueError:
+            spin.set_value(1)
+        spin.connect("value-changed", lambda w: upd.save_user_settings(custom_number=int(w.get_value())))
+        unit = combo([("hours", "hours"), ("days", "days")], prefs["custom_unit"],
+                     lambda v: upd.save_user_settings(custom_unit=v))
+        custom_box.pack_start(label("Every"), False, False, 0)
+        custom_box.pack_start(spin, False, False, 0)
+        custom_box.pack_start(unit, False, False, 0)
+        custom_card = card("Custom", "Pick your own schedule", custom_box)
+        often = combo(upd.FREQUENCIES, prefs["every"], lambda v: (upd.save_user_settings(every=v),
+                                                                  custom_card.set_visible(v == "custom")))
+        often_card = card("How often", "How often Juniper looks for updates", often)
+        revealer = Gtk.Revealer()
+        rbox = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        rbox.pack_start(often_card, False, False, 0)
+        rbox.pack_start(custom_card, False, False, 0)
+        revealer.add(rbox)
+
+        def on_auto(on):
+            upd.save_user_settings(auto="yes" if on else "no")
+            revealer.set_reveal_child(on)
+
+        content.pack_start(card("Look for updates automatically",
+                                "Juniper only looks. It never installs anything without asking you.",
+                                switch(prefs["auto"] == "yes", on_auto), "system-software-update"),
+                           False, False, 0)
+        content.pack_start(revealer, False, False, 0)
+        try:
+            version = open(VERSION_FILE).read().strip()
+        except OSError:
+            version = "?"
+        content.pack_start(heading("About"), False, False, 0)
+        content.pack_start(card("Your version", f"{edition()['name']} {version}", None, edition().get("logo")),
+                           False, False, 0)
+
+        def on_map(*_):
+            show_status()
+            custom_card.set_no_show_all(False)
+            custom_card.show_all()
+            custom_card.set_visible(upd.user_settings()["every"] == "custom")
+            revealer.set_reveal_child(upd.user_settings()["auto"] == "yes")
+
+        custom_card.set_no_show_all(True)
+        sw.connect("map", on_map)
         return sw
 
     # --------------------------------------------------- language & region
@@ -1158,11 +1630,15 @@ def run_gui(argv):
 
     # ---------------------------------------------------------------- window
     pages = [
+        ("home", "Home", "go-home", home_page),
         ("connections", "Connections", "preferences-system-network", connections_page),
         ("display", "Display", "video-display", display_page),
         ("personalization", "Personalization", "preferences-desktop-wallpaper", personalization_page),
         ("cursor", "Cursor controls", "input-mouse", cursor_page),
+        ("power", "Power & battery", "battery", power_page),
+        ("apps", "Apps", "applications-all", apps_page),
         ("language", "Language & region", "preferences-desktop-locale", language_page),
+        ("updates", "Updates", "system-software-update", updates_page),
     ]
     if edition()["id"] == "orange":
         pages.append(("button", "Front button", "input-keyboard", button_page))
@@ -1203,6 +1679,7 @@ def run_gui(argv):
             self.sidebar.get_style_context().add_class("sidebar")
             self.sidebar.set_size_request(250, -1)
             for key, title, icon, build in pages:
+                building["page"] = key
                 self.stack.add_named(build(win), key)
                 row = Gtk.ListBoxRow()
                 row.page_key = key
@@ -1213,44 +1690,75 @@ def run_gui(argv):
                 self.sidebar.add(row)
             self.sidebar.connect("row-selected", lambda _l, r: r and self.stack.set_visible_child_name(r.page_key))
 
-            # "Find a setting" search box above the page list
-            search = Gtk.SearchEntry(placeholder_text="Find a setting")
-            store = Gtk.ListStore(str, str)
-            for title, target, words, _icon in settings_index.all_settings():
-                store.append([title, target if isinstance(target, str) else ""])
-            comp = Gtk.EntryCompletion(model=store, text_column=0, minimum_key_length=1)
-            comp.set_match_func(lambda c, key, it: key.lower() in store[it][0].lower(), )
+            # search bar across the top of the window
+            self.search = Gtk.SearchEntry(placeholder_text="Find a setting")
+            self.search.set_size_request(460, -1)
+            self.search.get_style_context().add_class("js-settings-search")
+            store = Gtk.ListStore(str, str, str)        # title, target page or "", icon
+            for title, target, words, icon in settings_index.all_settings():
+                store.append([title, target if isinstance(target, str) else "", icon])
+            for key, title, icon, _b in pages:
+                store.append([title, key, icon])
+            comp = Gtk.EntryCompletion(model=store, minimum_key_length=1)
+            comp.set_popup_set_width(True)
+            icon_cell = Gtk.CellRendererPixbuf()
+            comp.pack_start(icon_cell, False)
+            comp.add_attribute(icon_cell, "icon-name", 2)
+            text_cell = Gtk.CellRendererText()
+            comp.pack_start(text_cell, True)
+            comp.add_attribute(text_cell, "text", 0)
+            words_of = {t: w for t, _tg, w, _i in settings_index.all_settings()}
 
-            def chosen(_c, model, it):
-                target = model[it][1]
+            def matches(text, title):
+                q = text.lower().strip()
+                return bool(q) and (q in title.lower() or q in words_of.get(title, ""))
+
+            comp.set_match_func(lambda c, key, it: matches(self.search.get_text(), store[it][0]))
+
+            def open_target(title, target):
                 if target in page_keys:
                     self.show_page(target)
                 else:
-                    for title, t, _w, _i in settings_index.all_settings():
-                        if title == model[it][0] and isinstance(t, list):
-                            subprocess.Popen(t, start_new_session=True)
-                search.set_text("")
-                return True
+                    for t, tg, _w, _i in settings_index.all_settings():
+                        if t == title and isinstance(tg, list):
+                            subprocess.Popen(tg, start_new_session=True)
+                self.search.set_text("")
 
-            comp.connect("match-selected", chosen)
-            search.set_completion(comp)
-            search.set_margin_start(12)
-            search.set_margin_end(12)
-            search.set_margin_bottom(10)
+            comp.connect("match-selected", lambda c, model, it: open_target(model[it][0], model[it][1]) or True)
+
+            def on_enter(entry):
+                q = entry.get_text().lower().strip()
+                rows = [r for r in store if matches(q, r[0])]
+                rows.sort(key=lambda r: (not r[0].lower().startswith(q), q not in r[0].lower()))
+                if rows:
+                    open_target(rows[0][0], rows[0][1])
+
+            self.search.connect("activate", on_enter)
+            self.search.set_completion(comp)
+            topbar = Gtk.Box()
+            topbar.get_style_context().add_class("js-settings-top")
+            topbar.set_center_widget(self.search)
+            topbar.set_margin_top(10)
+            topbar.set_margin_bottom(10)
 
             side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             side.get_style_context().add_class("sidebar")
-            side.set_margin_top(16)
-            side.pack_start(search, False, False, 0)
+            side.set_margin_top(6)
             side.pack_start(self.sidebar, True, True, 0)
-            root = Gtk.Box()
-            root.pack_start(side, False, False, 0)
-            root.pack_start(self.stack, True, True, 0)
+            body = Gtk.Box()
+            body.pack_start(side, False, False, 0)
+            body.pack_start(self.stack, True, True, 0)
+            root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            root.pack_start(topbar, False, False, 0)
+            root.pack_start(body, True, True, 0)
             win.add(root)
             win.show_all()
-            self.show_page("connections")
+            self.show_page("home")
+            self.sidebar.get_row_at_index(0).grab_focus()
 
-    return SettingsApp().run(argv)
+    app = SettingsApp()
+    app_ref["app"] = app
+    return app.run(argv)
 
 
 def main(argv):
@@ -1260,6 +1768,10 @@ def main(argv):
         set_wallpaper(os.path.abspath(argv[1]))
     elif argv[:1] in (["--login"], ["--first-login"]):
         first_login()
+        if is_live():                   # trying Juniper from USB: never sleep by itself
+            for prop in ("inactivity-on-ac", "inactivity-on-battery", "dpms-on-ac-off",
+                         "dpms-on-ac-sleep", "dpms-on-battery-off", "dpms-on-battery-sleep"):
+                xfconf("xfce4-power-manager", f"/xfce4-power-manager/{prop}", 0, "uint")
         apply_lock()                    # idle lock time resets every login
         apply_display()
         apply_input()

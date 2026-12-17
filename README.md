@@ -10,29 +10,38 @@ A lightweight, Windows 11-style desktop built on Debian 13, in two editions:
 ![Juniper desktop with the Start menu](docs/screenshots/desktop-light.jpg)
 ![Start menu search with Best match, Apps and Settings tabs](docs/screenshots/start-search.jpg)
 ![Wi-Fi and Bluetooth quick settings](docs/screenshots/quick-settings.jpg)
-![Settings: Connections](docs/screenshots/settings-connections.jpg)
+![Settings: Home](docs/screenshots/settings-home.jpg)
+![First-boot setup: extra apps](docs/screenshots/setup-extra-apps.jpg)
 
 ## Features
 
 - **Taskbar like Windows 11**: centered, pinned apps get a line under them when
-  they're open (unpinned apps appear as new icons), sound, network and battery
-  icons on the right
+  they're open (unpinned apps appear as new icons), sound and network icons,
+  and on laptops the battery with its percentage (hover for time left)
 - **Quick settings**: click the network icon for Ethernet, Wi-Fi and Bluetooth;
   click the speaker for volume, speakers/headphones and microphone
 - **Start menu**: pinned apps, All apps, Recommended files, and search with
   **Best match / Apps / Settings** tabs. Right-click an app to pin it to Start or
   the taskbar
-- **Settings**: Connections (Wi-Fi, Ethernet, Bluetooth), Display (resolution,
+- **Settings** with a search bar at the top and a **Home** page (the setting you
+  changed last, plus two recommended ones): Connections (Wi-Fi, Ethernet, Bluetooth), Display (resolution,
   refresh rate, orientation, multiple screens, scale, brightness, night light),
   Personalization (mode, accent color, wallpaper, **text size**, taskbar, lock
-  screen), Cursor controls (mouse, touchpad, cursor size), Language & region
-  (language, formats, time zone, clock, keyboard), About. Search box: "Find a setting"
+  screen), Cursor controls (mouse, touchpad, scroll direction, cursor size),
+  **Power & battery** (power mode, energy saver, screen and sleep times, lid and
+  power button), **Apps** (Windows programs, recommended apps, default and
+  startup apps), Language & region (language, formats, time zone, clock,
+  keyboard), **Updates** (check now, last checked, automatic checks every day,
+  week, month or your own schedule), About
 - Light and dark mode, accent colors (blue, orange, green, purple)
-- **First-boot setup**: optional Wi-Fi, time zone, your name, username, password
-  and device name
+- **First-boot setup**: mouse and touchpad, optional Wi-Fi, time zone, your name,
+  username, password, device name, Windows programs (add now or later) and
+  **extra apps you might like** (Steam, Chromium, Heroic, Discord, VLC,
+  LibreOffice and more; nothing is ticked unless you choose)
 - **Login screen** showing your name with a password box; the screen **locks
   itself** after a while
-- **Windows programs (.exe, .msi)** open with a double-click on 64-bit PCs (Wine)
+- **Windows programs (.exe, .msi)** on 64-bit PCs: add support during setup, in
+  Settings > Apps, or simply open an .exe and Juniper offers to add it
 - **Front button** (Orange Juniper only): hold to shut down, press for an action
   you choose
 - Windows-style shortcuts: Win = Start, Win+E = Files, Win+D = desktop,
@@ -112,8 +121,12 @@ Turn the phone sideways (landscape) for the best view.
 - **0.1**: desktop, theme, Settings, front button, phone preview
 - **0.2**: two editions, accent colors, first-boot setup, login and lock
   screens, PC .iso with start-up menu and installer
-- **0.3** (now): new taskbar, quick settings, new Start menu with search tabs,
+- **0.3**: new taskbar, quick settings, new Start menu with search tabs,
   Connections, Display, Cursor controls and Language & region settings, text
   size, Wi-Fi in first-boot setup, Windows programs, Secure Boot, laptop battery
+- **0.4** (now): Settings Home page and top search bar, Power & battery, Apps and
+  Updates pages, battery percentage on the taskbar, scroll direction choice,
+  Windows programs added only when wanted, mouse/touchpad and extra apps in
+  first-boot setup
 - **Next**: polish the PC edition, then bring Orange Juniper up to date and make a
   ready-to-flash image for the Zero 3W

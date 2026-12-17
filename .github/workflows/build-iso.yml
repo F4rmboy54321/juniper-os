@@ -42,7 +42,7 @@ jobs:
           [ "${GITHUB_REF_TYPE}" = tag ] || TAG="v${VERSION}"
           NOTES="Juniper OS ${VERSION} for PCs and laptops (64-bit).
           Write the .iso to a USB stick with balenaEtcher or Rufus, then start the computer from the USB stick.
-          Secure Boot must be turned off in the computer's settings for this beta."
+          Secure Boot can stay on."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" out/*.iso out/*.sha256 --clobber
           else
