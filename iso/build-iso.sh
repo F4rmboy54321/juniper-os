@@ -5,8 +5,8 @@
 #
 # Needs (Debian/Ubuntu host): mmdebstrap debian-archive-keyring squashfs-tools
 #   xorriso grub-pc-bin grub-efi-amd64-bin grub-common mtools dosfstools librsvg2-bin
-# Result: OUTPUT_DIR/juniper-os-<version>-amd64.iso (boots on BIOS and UEFI PCs;
-#         Secure Boot must be turned off for now).
+# Result: OUTPUT_DIR/juniper-os-<version>-amd64.iso (boots on BIOS and UEFI PCs,
+#         with Secure Boot on or off, from a USB stick or a DVD).
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -24,7 +24,7 @@ NAME="juniper-os-$VERSION-amd64"
 
 say() { printf '\n\033[1;34m==>\033[0m \033[1m%s\033[0m\n' "$*"; }
 [ "$(id -u)" -eq 0 ] || { echo "Run as root (sudo)."; exit 1; }
-for t in mmdebstrap mksquashfs grub-mkrescue xorriso rsvg-convert; do
+for t in mmdebstrap mksquashfs grub-mkimage xorriso rsvg-convert mkfs.vfat mcopy; do
     command -v "$t" >/dev/null || { echo "Missing tool: $t (see the top of this script)"; exit 1; }
 done
 KEYRING=/usr/share/keyrings/debian-archive-keyring.gpg
@@ -65,12 +65,44 @@ rsvg-convert -w 1024 -h 768 --keep-aspect-ratio "$REPO/rootfs/usr/share/backgrou
     -o "$ISO/boot/grub/juniper-bg.png"
 mkdir -p "$ISO/boot/grub/fonts"
 cp /usr/share/grub/unicode.pf2 "$ISO/boot/grub/fonts/" 2>/dev/null || true
-echo "Juniper OS $VERSION" > "$ISO/.disk-info" 2>/dev/null || true
 (cd "$ISO" && find live -type f -print0 | xargs -0 md5sum > md5sum.txt)
 
 # ------------------------------------------------------------------ 4 ------
-say "Making the .iso"
-grub-mkrescue -o "$OUT/$NAME.iso" "$ISO" -- -volid "JUNIPER_OS"
+say "Making the .iso (BIOS and UEFI, Secure Boot works)"
+G=/usr/lib/grub
+# Old (BIOS) PCs: GRUB from this build machine
+mkdir -p "$ISO/boot/grub/i386-pc"
+cp "$G"/i386-pc/*.mod "$G"/i386-pc/*.lst "$ISO/boot/grub/i386-pc/"
+grub-mkimage -O i386-pc-eltorito -d "$G/i386-pc" -p /boot/grub \
+    -o "$ISO/boot/grub/i386-pc/eltorito.img" biosdisk iso9660
+# UEFI PCs: Debian's signed shim and GRUB, so Secure Boot can stay on.
+# The signed GRUB reads EFI/debian/grub.cfg, which finds this USB stick by a
+# file only it has, then shows the normal menu (boot/grub/grub.cfg).
+DISK_ID="juniper-$(date +%Y%m%d%H%M%S)"
+mkdir -p "$ISO/.disk"
+echo "Juniper OS $VERSION" > "$ISO/.disk/info"
+touch "$ISO/.disk/$DISK_ID"
+EFI="$WORK/efi"
+rm -rf "$EFI" && mkdir -p "$EFI/EFI/boot" "$EFI/EFI/debian"
+cp "$ROOT/usr/lib/shim/shimx64.efi.signed" "$EFI/EFI/boot/bootx64.efi"
+cp "$ROOT/usr/lib/shim/mmx64.efi.signed" "$EFI/EFI/boot/mmx64.efi"
+cp "$ROOT/usr/lib/grub/x86_64-efi-signed/gcdx64.efi.signed" "$EFI/EFI/boot/grubx64.efi"
+printf 'search --no-floppy --set=root --file /.disk/%s\nset prefix=($root)/boot/grub\nconfigfile $prefix/grub.cfg\n' \
+    "$DISK_ID" > "$EFI/EFI/debian/grub.cfg"
+rm -rf "$ISO/EFI" && cp -r "$EFI/EFI" "$ISO/"
+rm -f "$ISO/boot/grub/efi.img"
+mkfs.vfat -C -n JUNIPER_EFI "$ISO/boot/grub/efi.img" $(( $(du -sk "$EFI" | cut -f1) + 1024 )) >/dev/null
+mcopy -s -i "$ISO/boot/grub/efi.img" "$EFI/EFI" ::/
+efi_sectors=$(( ($(stat -c %s "$ISO/boot/grub/efi.img") + 511) / 512 ))
+xorriso -as mkisofs -iso-level 3 -full-iso9660-filenames -joliet -joliet-long -rational-rock \
+    -volid JUNIPER_OS \
+    --grub2-mbr "$G/i386-pc/boot_hybrid.img" --protective-msdos-label \
+    -partition_cyl_align off -partition_offset 0 \
+    -efi-boot-part --efi-boot-image \
+    -c /boot/boot.catalog \
+    -b /boot/grub/i386-pc/eltorito.img -no-emul-boot -boot-load-size 4 -boot-info-table --grub2-boot-info \
+    -eltorito-alt-boot -e /boot/grub/efi.img -no-emul-boot -boot-load-size "$efi_sectors" \
+    -o "$OUT/$NAME.iso" "$ISO"
 (cd "$OUT" && sha256sum "$NAME.iso" > "$NAME.iso.sha256")
 ls -lh "$OUT/$NAME.iso"
 [ -n "${KEEP_WORK:-}" ] || rm -rf "$WORK"

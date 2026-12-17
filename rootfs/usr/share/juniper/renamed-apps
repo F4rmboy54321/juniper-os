@@ -1,0 +1,11 @@
+# Friendlier names in the Start menu and taskbar:  desktop-id|New name
+thunar|Files
+firefox-esr|Firefox
+chromium|Chromium
+xfce4-terminal|Terminal
+org.xfce.mousepad|Text Editor
+org.xfce.ristretto|Photos
+xfce4-taskmanager|Task Manager
+xfce4-screenshooter|Screenshot
+xarchiver|Archive Manager
+org.xfce.Parole|Media Player

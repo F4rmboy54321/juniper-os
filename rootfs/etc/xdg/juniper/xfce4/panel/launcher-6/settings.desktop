@@ -1,9 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Settings
-Comment=Change how Juniper looks and works
-Exec=juniper-settings
-Icon=juniper-settings
-NoDisplay=false
-Terminal=false
-Categories=Settings;System;

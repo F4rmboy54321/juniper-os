@@ -1,0 +1,23 @@
+#!/bin/sh
+# Small helper for Settings changes that need administrator rights.
+# Run through pkexec, which asks for your password.
+#   juniper-admin language LOCALE    e.g. es_ES.UTF-8 (menus and apps)
+#   juniper-admin formats LOCALE     dates, numbers, currency, measurements
+set -eu
+action="${1:-}"; loc="${2:-}"
+echo "$loc" | grep -Eq '^[a-z]{2,3}_[A-Z]{2}(@[a-z]+)?\.UTF-8$' || { echo "bad locale: $loc" >&2; exit 2; }
+# make sure the language is available
+if ! locale -a 2>/dev/null | grep -qi "^$(echo "$loc" | sed 's/UTF-8/utf8/')$"; then
+    if grep -q "^# *$loc UTF-8" /etc/locale.gen; then
+        sed -i "s/^# *$loc UTF-8/$loc UTF-8/" /etc/locale.gen
+    elif ! grep -q "^$loc UTF-8" /etc/locale.gen; then
+        echo "$loc UTF-8" >> /etc/locale.gen
+    fi
+    locale-gen >/dev/null
+fi
+case "$action" in
+    language) update-locale "LANG=$loc" "LANGUAGE=$(echo "$loc" | cut -d. -f1)" ;;
+    formats)  update-locale "LC_TIME=$loc" "LC_NUMERIC=$loc" "LC_MONETARY=$loc" \
+                            "LC_PAPER=$loc" "LC_MEASUREMENT=$loc" ;;
+    *) echo "unknown action: $action" >&2; exit 2 ;;
+esac

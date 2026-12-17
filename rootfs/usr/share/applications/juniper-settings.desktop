@@ -7,3 +7,4 @@ Icon=juniper-settings
 NoDisplay=false
 Terminal=false
 Categories=Settings;System;
+StartupWMClass=juniper-settings

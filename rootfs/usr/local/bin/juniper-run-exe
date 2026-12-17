@@ -1,0 +1,28 @@
+#!/bin/sh
+# Open a Windows program (.exe, .msi) with Wine.
+#   juniper-run-exe FILE [ARGS...]
+file="$1"
+[ -n "$file" ] || { echo "usage: juniper-run-exe FILE.exe"; exit 1; }
+shift
+if ! command -v wine >/dev/null 2>&1; then
+    notify-send -a Juniper -i dialog-warning "Can't open Windows programs" \
+        "Windows programs only work on 64-bit PCs with Wine installed."
+    exit 1
+fi
+export WINEPREFIX="${WINEPREFIX:-$HOME/.wine}"
+first=""
+[ -d "$WINEPREFIX" ] || first=yes
+if [ -n "$first" ]; then
+    notify-send -a Juniper -i wine "Getting ready to run Windows programs" \
+        "This only happens the first time and can take a minute."
+    # don't offer to download extra parts (Mono, Gecko) on first start
+    WINEDLLOVERRIDES="mscoree=;mshtml=" wineboot --init >/dev/null 2>&1
+fi
+name=$(basename "$file")
+notify-send -a Juniper -i wine -t 4000 "Opening $name" "Windows programs can take a few seconds to start."
+cd "$(dirname "$file")" 2>/dev/null || true
+case "$file" in
+    *.msi|*.MSI) exec wine msiexec /i "$file" "$@" ;;
+    *.lnk|*.LNK) exec wine start /unix "$file" "$@" ;;
+    *)           exec wine "$file" "$@" ;;
+esac

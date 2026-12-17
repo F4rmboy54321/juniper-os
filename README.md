@@ -8,34 +8,50 @@ A lightweight, Windows 11-style desktop built on Debian 13, in two editions:
 | **Orange Juniper** | Orange Pi Zero 3W (and other Orange Pi boards) | Orange |
 
 ![Juniper desktop with the Start menu](docs/screenshots/desktop-light.jpg)
-![Settings in dark mode](docs/screenshots/settings-dark.jpg)
+![Start menu search with Best match, Apps and Settings tabs](docs/screenshots/start-search.jpg)
+![Wi-Fi and Bluetooth quick settings](docs/screenshots/quick-settings.jpg)
+![Settings: Connections](docs/screenshots/settings-connections.jpg)
 
 ## Features
 
-- Centered taskbar, Start menu with search, light and dark mode
-- Accent colors (blue, orange, green, purple), like Windows 11
-- Its own original theme, icons and wallpapers
-- **First-boot setup**: asks for your name, username, password, time zone and device name
-- **Login screen** showing your name with a password box; the screen **locks itself**
-  after a while (Settings → Personalization → Lock screen)
-- **Juniper Settings** app (Personalization, Front button, About)
-- **Front button** (Orange Juniper): hold to shut down, press for an action you choose
+- **Taskbar like Windows 11**: centered, pinned apps get a line under them when
+  they're open (unpinned apps appear as new icons), sound, network and battery
+  icons on the right
+- **Quick settings**: click the network icon for Ethernet, Wi-Fi and Bluetooth;
+  click the speaker for volume, speakers/headphones and microphone
+- **Start menu**: pinned apps, All apps, Recommended files, and search with
+  **Best match / Apps / Settings** tabs. Right-click an app to pin it to Start or
+  the taskbar
+- **Settings**: Connections (Wi-Fi, Ethernet, Bluetooth), Display (resolution,
+  refresh rate, orientation, multiple screens, scale, brightness, night light),
+  Personalization (mode, accent color, wallpaper, **text size**, taskbar, lock
+  screen), Cursor controls (mouse, touchpad, cursor size), Language & region
+  (language, formats, time zone, clock, keyboard), About. Search box: "Find a setting"
+- Light and dark mode, accent colors (blue, orange, green, purple)
+- **First-boot setup**: optional Wi-Fi, time zone, your name, username, password
+  and device name
+- **Login screen** showing your name with a password box; the screen **locks
+  itself** after a while
+- **Windows programs (.exe, .msi)** open with a double-click on 64-bit PCs (Wine)
+- **Front button** (Orange Juniper only): hold to shut down, press for an action
+  you choose
 - Windows-style shortcuts: Win = Start, Win+E = Files, Win+D = desktop,
-  Win+L = lock, Win+I = Settings, Win+Shift+S = screenshot, Ctrl+Shift+Esc = Task Manager
+  Win+L = lock, Win+I = Settings, Win+A = quick settings, Win+Shift+S = screenshot,
+  Ctrl+Shift+Esc = Task Manager, volume keys
 
 ## Juniper for PCs: the .iso
 
 1. Download the newest `juniper-os-…-amd64.iso` from the **Releases** page of this
    project (on the right side of the project's GitHub page).
-2. Write it to a USB stick (8 GB or bigger) with **balenaEtcher** or **Rufus**.
-   This erases the stick.
-3. Turn **Secure Boot off** in the computer's firmware settings (needed for this beta).
-4. Start the computer from the USB stick (usually F12, F9 or Esc at power-on).
-5. Pick from the start-up menu:
+2. Write it to a USB stick (8 GB or bigger) with **balenaEtcher** or **Rufus**
+   (in Rufus, pick "DD image" mode if it asks). This erases the stick.
+3. Start the computer from the USB stick (usually F12, F9 or Esc at power-on).
+   Secure Boot can stay on.
+4. Pick from the start-up menu:
    - **Try Juniper**: nothing on the computer changes
    - **Install Juniper**: opens the installer
    - Try from memory, safe graphics, check the USB stick, restart, shut down
-6. After installing and restarting, Juniper asks for your name and password.
+5. After installing and restarting, Juniper asks for your name and password.
 
 **Building the .iso yourself:** GitHub builds it for you. Open the **Actions**
 tab → **Build Juniper ISO** → **Run workflow**. About 30 minutes later the .iso
@@ -44,7 +60,8 @@ appears under **Releases**. On a Debian or Ubuntu computer you can also run
 
 ## Orange Juniper on the Orange Pi
 
-A ready-to-flash Orange Juniper image is coming next. Until then:
+Orange Juniper is on hold while the PC edition gets finished; it will then catch
+up with all of the features above. Until then you can try the current version:
 
 1. Flash Orange Pi's official **Debian** image for the Zero 3W onto your microSD
    card and start the Pi with internet.
@@ -82,6 +99,9 @@ Turn the phone sideways (landscape) for the best view.
 | `theme/` | Theme sources, accent colors, window buttons and artwork generators |
 | `rootfs/` | Files copied onto the system: settings, apps, icons, wallpapers |
 | `rootfs/usr/local/bin/juniper-settings` | The Settings app |
+| `rootfs/usr/local/bin/juniper-start-menu` | The Start menu |
+| `rootfs/usr/local/bin/juniper-flyout` | Network and sound quick settings |
+| `rootfs/usr/local/lib/juniper/` | Shared code: Wi-Fi, Bluetooth, sound, settings search |
 | `rootfs/usr/local/bin/juniper-firstboot` | First-boot setup (try: `juniper-firstboot --test`) |
 | `rootfs/usr/local/bin/juniper-button*` | Front button service and pin finder |
 | `phone/` | Phone test setup |
@@ -90,6 +110,10 @@ Turn the phone sideways (landscape) for the best view.
 ## Roadmap
 
 - **0.1**: desktop, theme, Settings, front button, phone preview
-- **0.2** (now): two editions, accent colors, first-boot setup, login and lock
+- **0.2**: two editions, accent colors, first-boot setup, login and lock
   screens, PC .iso with start-up menu and installer
-- **Next**: ready-to-flash Orange Juniper image for the Zero 3W, Secure Boot support
+- **0.3** (now): new taskbar, quick settings, new Start menu with search tabs,
+  Connections, Display, Cursor controls and Language & region settings, text
+  size, Wi-Fi in first-boot setup, Windows programs, Secure Boot, laptop battery
+- **Next**: polish the PC edition, then bring Orange Juniper up to date and make a
+  ready-to-flash image for the Zero 3W

@@ -26,6 +26,9 @@ pc_pkgs=(
     firmware-atheros firmware-brcm80211 firmware-amd-graphics firmware-intel-graphics
     firmware-intel-misc firmware-sof-signed intel-microcode amd64-microcode
     grub-pc-bin grub-efi-amd64-bin grub-common grub2-common efibootmgr os-prober
+    shim-signed grub-efi-amd64-signed mokutil
+    firmware-mediatek firmware-libertas firmware-ti-connectivity firmware-cirrus bluez-firmware
+    firmware-zd1211 firmware-bnx2 firmware-bnx2x xfce4-power-manager
     dosfstools e2fsprogs btrfs-progs xfsprogs cryptsetup ntfs-3g
     calamares qml-module-qtquick2 qml-module-qtquick-window2 qml-module-qtquick-controls2
     squashfs-tools libpwquality-tools
@@ -87,7 +90,17 @@ NoDisplay=true
 OnlyShowIn=XFCE;
 EOF
 # Pin "Install Juniper" first in the Start menu for the live session
-sed -i 's/^favorites=/favorites=install-juniper.desktop,/' /etc/xdg/juniper/xfce4/panel/whiskermenu-2.rc
+sed -i '1i install-juniper' /etc/juniper/start-pins
+# The live user may change settings (Wi-Fi, time zone, language) without a password
+mkdir -p /etc/polkit-1/rules.d
+cat > /etc/polkit-1/rules.d/49-juniper-live.rules <<'EOF2'
+// Juniper live USB only (the installer removes this file)
+polkit.addRule(function(action, subject) {
+    if (subject.user == "juniper" && subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+});
+EOF2
 
 # ---- tidy up
 update-initramfs -u -k all

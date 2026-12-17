@@ -1,9 +1,13 @@
 #!/bin/sh
 # Runs at every desktop login.
-# 1. First login only: apply the Juniper look (theme, wallpaper on every screen).
-juniper-settings --first-login
-# 2. Start the front-button service if this device has GPIO pins.
-if [ -e /dev/gpiochip0 ]; then
+# 1. Theme and wallpaper (first login), lock time, display and mouse settings.
+juniper-settings --login
+# 2. The Start menu waits in the background so it opens instantly.
+(sleep 2; juniper-start --background) &   # after the window effects have started
+# 3. Mouse and touchpad settings for devices that are plugged in later.
+juniper-input-watch &
+# 4. Orange Juniper only: the front-button service (needs GPIO pins).
+if grep -qE '^id *= *orange' /etc/juniper/edition.conf 2>/dev/null && [ -e /dev/gpiochip0 ]; then
     pkill -u "$(id -u)" -f '/usr/local/bin/juniper-button$' 2>/dev/null
     exec /usr/local/bin/juniper-button >"${XDG_RUNTIME_DIR:-/tmp}/juniper-button.log" 2>&1
 fi

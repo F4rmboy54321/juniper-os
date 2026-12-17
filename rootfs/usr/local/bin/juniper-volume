@@ -1,0 +1,22 @@
+#!/bin/sh
+# Volume keys: juniper-volume up | down | mute | mic-mute
+case "$1" in
+    up)       pactl set-sink-mute @DEFAULT_SINK@ 0; pactl set-sink-volume @DEFAULT_SINK@ +5% ;;
+    down)     pactl set-sink-volume @DEFAULT_SINK@ -5% ;;
+    mute)     pactl set-sink-mute @DEFAULT_SINK@ toggle ;;
+    mic-mute) pactl set-source-mute @DEFAULT_SOURCE@ toggle ;;
+esac
+# never louder than 100%
+vol=$(pactl get-sink-volume @DEFAULT_SINK@ | grep -o '[0-9]*%' | head -1 | tr -d %)
+[ "${vol:-0}" -gt 100 ] && pactl set-sink-volume @DEFAULT_SINK@ 100% && vol=100
+xfce4-panel --plugin-event=genmon-10:refresh:bool:true 2>/dev/null &
+mute=$(pactl get-sink-mute @DEFAULT_SINK@ | awk '{print $2}')
+if [ "$1" = mic-mute ]; then
+    m=$(pactl get-source-mute @DEFAULT_SOURCE@ | awk '{print $2}')
+    [ "$m" = yes ] && t="Microphone off" || t="Microphone on"
+    notify-send -a Volume -t 1200 -h string:x-canonical-private-synchronous:volume -i audio-input-microphone-symbolic "$t"
+elif [ "$mute" = yes ]; then
+    notify-send -a Volume -t 1200 -h string:x-canonical-private-synchronous:volume -h int:value:0 -i audio-volume-muted-symbolic "Muted"
+else
+    notify-send -a Volume -t 1200 -h string:x-canonical-private-synchronous:volume -h int:value:"$vol" -i audio-volume-high-symbolic "Volume $vol%"
+fi

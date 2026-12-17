@@ -1,0 +1,15 @@
+[user]
+pinned=thunar;firefox-esr;xfce4-terminal;juniper-settings;
+indicatorOrientation=1
+indicatorStyle=5
+inactiveIndicatorStyle=5
+indicatorColorFromTheme=true
+noWindowsListIfSingle=true
+showPreviews=false
+showWindowCount=false
+middleButtonBehavior=1
+forceIconSize=true
+iconSize=26
+keyComboActive=false
+keyAloneActive=false
+onlyDisplayVisible=false

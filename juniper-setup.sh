@@ -77,19 +77,22 @@ fi
 pkgs_core=(
     xfce4-session xfwm4 xfce4-panel xfdesktop4 xfce4-settings xfconf
     thunar thunar-volman gvfs tumbler xfce4-terminal xfce4-appfinder
-    xfce4-whiskermenu-plugin xfce4-pulseaudio-plugin xfce4-notifyd
+    xfce4-docklike-plugin xfce4-genmon-plugin xfce4-notifyd
     xfce4-screenshooter xfce4-taskmanager mousepad ristretto xarchiver
-    dbus-x11 x11-xserver-utils x11-utils xdotool libnotify-bin
+    dbus-x11 x11-xserver-utils x11-utils xinput xdotool libnotify-bin pulseaudio-utils
     papirus-icon-theme fonts-inter fonts-noto-color-emoji fonts-dejavu-core
     python3 python3-gi gir1.2-gtk-3.0 librsvg2-common librsvg2-bin pavucontrol
     gtk2-engines-pixbuf dialog
 )
 pkgs_device=(
     xserver-xorg-core xserver-xorg-input-libinput xinit polkitd policykit-1
-    lightdm slick-greeter lightdm-gtk-greeter light-locker
-    network-manager-gnome blueman pipewire-pulse wireplumber
-    python3-libgpiod gpiod
+    lightdm slick-greeter lightdm-gtk-greeter light-locker mate-polkit
+    network-manager network-manager-gnome bluez blueman rfkill
+    pipewire-pulse wireplumber systemd-timesyncd brightnessctl locales
 )
+pkgs_orange=(python3-libgpiod gpiod)
+# Windows programs (.exe) on 64-bit PCs. 32-bit programs need the i386 parts.
+pkgs_wine=(wine wine64 wine32:i386 fonts-wine)
 
 # A package counts only if apt can actually install it (not just knows the name)
 available() {
@@ -106,6 +109,14 @@ if [ "$DO_APT" = yes ]; then
     apt-get update
     want=("${pkgs_core[@]}")
     [ "$MODE" = phone ] || want+=("${pkgs_device[@]}")
+    [ "$MODE" != phone ] && [ "$EDITION" = orange ] && want+=("${pkgs_orange[@]}")
+    if [ "$MODE" != phone ] && [ "$(dpkg --print-architecture)" = amd64 ]; then
+        if ! dpkg --print-foreign-architectures | grep -qx i386; then
+            dpkg --add-architecture i386
+            apt-get update
+        fi
+        want+=("${pkgs_wine[@]}")
+    fi
     for b in firefox-esr chromium firefox; do
         if available "$b"; then want+=("$b"); break; fi
     done
@@ -131,6 +142,39 @@ say "Installing Juniper files"
 cp -r --no-preserve=ownership "$HERE/rootfs/." /
 chmod 755 /usr/local/bin/juniper-*
 
+# Settings apps that now live inside Juniper Settings are hidden from Start
+# (they still work). Keep their real entry so icons and "Open with" still work.
+mkdir -p /usr/local/share/applications
+grep -v '^#' /usr/share/juniper/hidden-apps | while read -r id; do
+    [ -n "$id" ] && [ -f "/usr/share/applications/$id.desktop" ] || continue
+    grep -v '^NoDisplay=' "/usr/share/applications/$id.desktop" \
+        | sed '0,/^\[Desktop Entry\]/s//[Desktop Entry]\nNoDisplay=true/' \
+        > "/usr/local/share/applications/$id.desktop"
+done
+grep -v '^#' /usr/share/juniper/renamed-apps | while IFS='|' read -r id name; do
+    src="/usr/share/applications/$id.desktop"
+    [ -n "$id" ] && [ -f "$src" ] || continue
+    sed "0,/^Name=.*/s//Name=$name/" "$src" > "/usr/local/share/applications/$id.desktop"
+done
+command -v update-desktop-database >/dev/null && update-desktop-database -q /usr/local/share/applications || true
+# The taskbar popups replace these tray icons
+mkdir -p /etc/xdg/juniper/autostart
+for a in nm-applet blueman; do
+    printf '[Desktop Entry]\nType=Application\nName=%s\nHidden=true\n' "$a" > "/etc/xdg/juniper/autostart/$a.desktop"
+done
+# Windows programs open with Wine (64-bit PCs)
+if command -v wine >/dev/null; then
+    mkdir -p /etc/xdg
+    touch /etc/xdg/mimeapps.list
+    grep -q '^\[Default Applications\]' /etc/xdg/mimeapps.list || echo '[Default Applications]' >> /etc/xdg/mimeapps.list
+    for m in application/x-ms-dos-executable application/x-msdownload application/vnd.microsoft.portable-executable \
+             application/x-msi application/x-ms-shortcut application/x-ms-installer application/x-wine-extension-msi; do
+        grep -q "^$m=" /etc/xdg/mimeapps.list || sed -i "/^\[Default Applications\]/a $m=juniper-wine.desktop" /etc/xdg/mimeapps.list
+    done
+else
+    rm -f /usr/share/applications/juniper-wine.desktop
+fi
+
 cat > /etc/juniper/edition.conf <<EOF
 [edition]
 id = $EDITION
@@ -151,16 +195,14 @@ say "Building the Juniper themes"
 bash "$HERE/theme/build-themes.sh" /usr/share/themes
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -f /usr/share/icons/hicolor || true
 
-# The browser pin opens whatever browser is installed
-if ! command -v x-www-browser >/dev/null; then
-    for b in firefox-esr chromium firefox; do
-        if command -v "$b" >/dev/null; then
-            sed -i "s|^Exec=.*|Exec=$b|" /usr/share/applications/juniper-browser.desktop \
-                /etc/xdg/juniper/xfce4/panel/launcher-4/browser.desktop
-            break
-        fi
-    done
-fi
+# Pin whichever browser is installed (taskbar and Start)
+for b in firefox-esr chromium firefox; do
+    if [ -f "/usr/share/applications/$b.desktop" ]; then
+        sed -i "s/firefox-esr/$b/" /etc/xdg/juniper/xfce4/panel/docklike.rc /etc/juniper/start-pins
+        command -v x-www-browser >/dev/null || sed -i "s|^Exec=.*|Exec=$b|" /usr/share/applications/juniper-browser.desktop
+        break
+    fi
+done
 
 # Taskbar pins for every new account
 mkdir -p /etc/skel/.config/xfce4/panel
@@ -168,13 +210,22 @@ cp -r /etc/xdg/juniper/xfce4/panel/launcher-* /etc/skel/.config/xfce4/panel/
 
 # ---------------------------------------- login screen, lock, first boot ----
 if [ "$MODE" != phone ]; then
-    say "Setting up the login screen, screen lock and front button"
-    groupadd -f -r gpio          # system group, so it never takes the first user's GID 1000
-    [ -n "$TARGET_USER" ] && usermod -aG gpio "$TARGET_USER"
-    if [ "$MODE" = device ]; then
-        udevadm control --reload 2>/dev/null || true
-        udevadm trigger --subsystem-match=gpio 2>/dev/null || true
+    say "Setting up the login screen and screen lock"
+    if [ "$EDITION" = orange ]; then
+        # the front button (Orange Juniper only)
+        groupadd -f -r gpio          # system group, so it never takes the first user's GID 1000
+        [ -n "$TARGET_USER" ] && usermod -aG gpio "$TARGET_USER"
+        if [ "$MODE" = device ]; then
+            udevadm control --reload 2>/dev/null || true
+            udevadm trigger --subsystem-match=gpio 2>/dev/null || true
+        fi
+    else
+        rm -f /etc/udev/rules.d/60-juniper-gpio.rules /usr/local/bin/juniper-button /usr/local/bin/juniper-button-finder \
+              /etc/juniper/button.conf
     fi
+    # Wi-Fi, Bluetooth and the clock can be changed from Settings
+    for g in netdev bluetooth; do getent group "$g" >/dev/null && [ -n "$TARGET_USER" ] && usermod -aG "$g" "$TARGET_USER"; done
+    systemctl enable systemd-timesyncd 2>/dev/null || true
 
     # Pictures for the login screen
     BG=/usr/share/backgrounds/juniper

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Start
+Comment=Open the Start menu
+Exec=juniper-start --toggle
+Icon=juniper-start
+Terminal=false

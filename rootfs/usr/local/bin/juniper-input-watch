@@ -1,0 +1,12 @@
+#!/bin/sh
+# Re-apply Juniper's mouse and touchpad settings when one is plugged in.
+command -v xinput >/dev/null 2>&1 || exit 0
+last=""
+while sleep 4; do
+    now=$(xinput list --id-only 2>/dev/null | sort | tr '\n' ' ')
+    [ -n "$now" ] || exit 0          # the desktop has closed
+    if [ "$now" != "$last" ]; then
+        [ -n "$last" ] && juniper-settings --apply-input
+        last="$now"
+    fi
+done

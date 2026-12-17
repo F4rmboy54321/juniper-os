@@ -1,0 +1,57 @@
+#!/bin/sh
+# Taskbar icons for sound and network (run every few seconds by the panel).
+#   juniper-panel-status audio | network | battery
+case "$1" in
+battery)
+    # laptops only: nothing is shown on desktop PCs
+    bat=$(ls -d /sys/class/power_supply/BAT* 2>/dev/null | head -1)
+    if [ -z "$bat" ] || [ ! -r "$bat/capacity" ]; then echo "<txt></txt>"; exit 0; fi
+    cap=$(cat "$bat/capacity"); st=$(cat "$bat/status" 2>/dev/null)
+    lvl=$(( (cap + 5) / 10 * 10 )); [ "$lvl" -gt 100 ] && lvl=100
+    case "$st" in
+        Charging)     icon="battery-level-$lvl-charging-symbolic"; tip="$cap% (charging)" ;;
+        Full)         icon="battery-level-100-charged-symbolic"; tip="Fully charged" ;;
+        *)            icon="battery-level-$lvl-symbolic"; tip="$cap% remaining" ;;
+    esac
+    echo "<icon>$icon</icon><iconclick>xfce4-power-manager-settings</iconclick><tool>Battery: $tip</tool>"
+    ;;
+audio)
+    if vol=$(pactl get-sink-volume @DEFAULT_SINK@ 2>/dev/null); then
+        vol=$(echo "$vol" | grep -o '[0-9]*%' | head -1 | tr -d %)
+        mute=$(pactl get-sink-mute @DEFAULT_SINK@ 2>/dev/null | awk '{print $2}')
+        if [ "$mute" = yes ] || [ "${vol:-0}" -eq 0 ]; then icon=audio-volume-muted-symbolic; tip="Muted"
+        elif [ "$vol" -lt 34 ]; then icon=audio-volume-low-symbolic; tip="Volume: $vol%"
+        elif [ "$vol" -lt 67 ]; then icon=audio-volume-medium-symbolic; tip="Volume: $vol%"
+        else icon=audio-volume-high-symbolic; tip="Volume: $vol%"; fi
+    else
+        icon=audio-volume-muted-symbolic; tip="No sound device"
+    fi
+    echo "<icon>$icon</icon><iconclick>juniper-flyout audio</iconclick><tool>$tip</tool>"
+    ;;
+network)
+    icon=network-offline-symbolic; tip="Not connected"
+    if command -v nmcli >/dev/null 2>&1 && devs=$(nmcli -t -f TYPE,STATE,CONNECTION device 2>/dev/null); then
+        wired=$(echo "$devs" | grep '^ethernet:connected' | head -1)
+        wifi=$(echo "$devs" | grep '^wifi:' | head -1)
+        if [ -n "$wired" ]; then
+            icon=network-wired-symbolic; tip="Ethernet: connected"
+        elif echo "$wifi" | grep -q '^wifi:connected:'; then
+            ssid=$(echo "$wifi" | cut -d: -f3- | sed 's/\\:/:/g; s/&/\&amp;/g; s/</\&lt;/g')
+            sig=$(nmcli -t -f IN-USE,SIGNAL device wifi list --rescan no 2>/dev/null | grep '^\*' | head -1 | cut -d: -f2)
+            sig=${sig:-0}
+            if [ "$sig" -ge 75 ]; then icon=network-wireless-signal-excellent-symbolic
+            elif [ "$sig" -ge 50 ]; then icon=network-wireless-signal-good-symbolic
+            elif [ "$sig" -ge 25 ]; then icon=network-wireless-signal-ok-symbolic
+            else icon=network-wireless-signal-weak-symbolic; fi
+            tip="$ssid: connected"
+        elif echo "$wifi" | grep -q 'connecting'; then
+            icon=network-wireless-acquiring-symbolic; tip="Connecting…"
+        elif [ -n "$wifi" ] && [ "$(nmcli radio wifi 2>/dev/null)" = disabled ]; then
+            icon=network-wireless-disabled-symbolic; tip="Wi-Fi is off"
+        elif [ -n "$wifi" ]; then
+            icon=network-wireless-offline-symbolic; tip="Not connected. Click to pick a Wi-Fi network"
+        fi
+    fi
+    echo "<icon>$icon</icon><iconclick>juniper-flyout network</iconclick><tool>$tip</tool>"
+    ;;
+esac

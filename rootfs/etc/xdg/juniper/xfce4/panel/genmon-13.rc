@@ -1,0 +1,5 @@
+Command=juniper-panel-status network
+UseLabel=0
+Text=
+UpdatePeriod=5000
+Font=Inter 9

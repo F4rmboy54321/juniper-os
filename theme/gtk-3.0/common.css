@@ -169,3 +169,21 @@ entry selection:focus, label selection:focus {
   background-color: @j_accent;
   color: @j_accent_fg;
 }
+
+/* ---- taskbar apps (docklike plugin): a short line under open apps, ----
+   ---- longer and in the accent color for the app you're using      ---- */
+.xfce4-panel button.group {
+  padding: 2px 8px;
+  background-repeat: no-repeat;
+  background-position: center bottom;
+}
+.xfce4-panel button.group.open_group {
+  background-image: linear-gradient(@j_fg_dim, @j_fg_dim);
+  background-size: 6px 3px;
+}
+.xfce4-panel button.group.active_group {
+  background-color: @j_panel_hover;
+  background-image: linear-gradient(@j_accent, @j_accent);
+  background-size: 18px 3px;
+}
+.xfce4-panel button.group label.window_count { font-size: 0; }

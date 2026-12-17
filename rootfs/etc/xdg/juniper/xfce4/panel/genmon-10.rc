@@ -1,0 +1,5 @@
+Command=juniper-panel-status audio
+UseLabel=0
+Text=
+UpdatePeriod=3000
+Font=Inter 9

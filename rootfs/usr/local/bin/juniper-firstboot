@@ -2,8 +2,8 @@
 """Juniper first-boot setup ("Let's set up your device").
 
 Runs full screen the first time a freshly installed Juniper starts, before the
-login screen. Asks for time zone, name, username, password and device name,
-then creates the account.
+login screen. Offers to join Wi-Fi, then asks for time zone, name, username,
+password and device name, and creates the account.
 
     juniper-firstboot          (run by juniper-firstboot.service, as root)
     juniper-firstboot --test   (try it out; nothing is changed)
@@ -15,6 +15,7 @@ import subprocess
 import sys
 import threading
 
+sys.path.insert(0, "/usr/local/lib/juniper")
 import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk  # noqa: E402
@@ -168,7 +169,30 @@ class Setup(Gtk.Window):
         p.pack_start(s, False, False, 0)
         self.add_page(p, "welcome", next_label="Get started")
 
-        # 2. time zone
+        # 2. Wi-Fi (optional; only on devices that have Wi-Fi)
+        try:
+            import juniper_net
+            import juniper_ui
+            has_wifi = juniper_net.has_networkmanager() and juniper_net.wifi_device() is not None
+        except Exception:  # noqa: BLE001 - setup must never fail because of Wi-Fi
+            has_wifi = False
+        if has_wifi or (TEST and "--wifi" in sys.argv):
+            juniper_ui.install_css(self)
+            wired = juniper_net.connected_ethernet() is not None
+            p = self.page("Let's connect you to a network",
+                          "You're already online with a cable, so this is optional."
+                          if wired else
+                          "Pick your Wi-Fi network and type its password. "
+                          "You can also skip this and connect later from the taskbar.")
+            self.wifi = juniper_ui.WifiPanel(compact=True)
+            scroller = Gtk.ScrolledWindow()
+            scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            scroller.set_min_content_height(260)
+            scroller.add(self.wifi)
+            p.pack_start(scroller, True, True, 0)
+            self.add_page(p, "wifi", next_label="Next")
+
+        # 3. time zone
         p = self.page("Where are you?", "This sets your clock and time zone.")
         self.zones = timezones()
         self.region = Gtk.ComboBoxText()
@@ -188,7 +212,7 @@ class Setup(Gtk.Window):
             self.city.set_active(0)
         self.add_page(p, "timezone")
 
-        # 3. who
+        # 4. who
         p = self.page("Who's going to use this device?",
                       "This is the name you'll see on the login screen.")
         self.fullname = self.field(p, "Your name", Gtk.Entry(placeholder_text="e.g. Sam Smith"))
@@ -201,7 +225,7 @@ class Setup(Gtk.Window):
                                                            or self.username_touched))
         self.add_page(p, "who", check=self.check_who)
 
-        # 4. password
+        # 5. password
         p = self.page("Create a password",
                       "You'll type this to sign in, and when the screen has been locked.")
         self.pw1 = self.field(p, "Password", Gtk.Entry(visibility=False, input_purpose=Gtk.InputPurpose.PASSWORD))
@@ -212,14 +236,14 @@ class Setup(Gtk.Window):
         p.pack_start(show, False, False, 0)
         self.add_page(p, "password", check=self.check_password)
 
-        # 5. device name
+        # 6. device name
         p = self.page("Name your device",
                       "Other devices on your network will see this name.")
         default = "orange-juniper" if self.ed.get("id") == "orange" else "juniper-pc"
         self.hostname = self.field(p, "Device name", Gtk.Entry(text=default))
         self.add_page(p, "device", check=self.check_hostname, next_label="Finish")
 
-        # 6. working / done
+        # 7. working / done
         p = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
         p.set_valign(Gtk.Align.CENTER)
         self.spinner = Gtk.Spinner()
@@ -244,6 +268,8 @@ class Setup(Gtk.Window):
         self.back.set_visible(0 < self.index < len(self.pages) - 1)
         self.next.set_label(label)
         self.error.set_text("")
+        if key == "wifi":
+            self.wifi.refresh(rescan=True)
         if key == "working":
             self.next.set_sensitive(False)
             self.spinner.start()

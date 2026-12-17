@@ -3,7 +3,7 @@
   <property name="commands" type="empty">
     <property name="custom" type="empty">
       <property name="override" type="bool" value="true"/>
-      <property name="Super_L" type="string" value="xfce4-popup-whiskermenu"/>
+      <property name="Super_L" type="string" value="juniper-start"/>
       <property name="&lt;Super&gt;e" type="string" value="thunar"/>
       <property name="&lt;Super&gt;i" type="string" value="juniper-settings"/>
       <property name="&lt;Super&gt;l" type="string" value="xflock4"/>
@@ -14,6 +14,12 @@
       <property name="&lt;Primary&gt;&lt;Shift&gt;Escape" type="string" value="xfce4-taskmanager"/>
       <property name="&lt;Primary&gt;&lt;Alt&gt;t" type="string" value="xfce4-terminal"/>
       <property name="&lt;Super&gt;F12" type="string" value="juniper-button --press short"/>
+      <property name="XF86AudioRaiseVolume" type="string" value="juniper-volume up"/>
+      <property name="XF86AudioLowerVolume" type="string" value="juniper-volume down"/>
+      <property name="XF86AudioMute" type="string" value="juniper-volume mute"/>
+      <property name="XF86AudioMicMute" type="string" value="juniper-volume mic-mute"/>
+      <property name="&lt;Super&gt;a" type="string" value="juniper-flyout network"/>
+      <property name="&lt;Super&gt;s" type="string" value="juniper-start"/>
     </property>
   </property>
   <property name="xfwm4" type="empty">
