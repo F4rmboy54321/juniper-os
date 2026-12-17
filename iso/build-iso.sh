@@ -12,7 +12,10 @@ set -euo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="${1:-$REPO/out}"
 VERSION="$(cat "$REPO/rootfs/etc/juniper/version" | tr ' ' '-')"
-MIRROR="${MIRROR:-http://deb.debian.org/debian}"
+MIRROR="${MIRROR:-https://deb.debian.org/debian}"
+# Optional: a CA certificate for networks that inspect HTTPS (e.g. a company
+# proxy). It is used only while building and removed from the finished system.
+EXTRA_CA="${EXTRA_CA:-}"
 SUITE=trixie
 WORK="${WORK:-$(mktemp -d /var/tmp/juniper-iso.XXXXXX)}"
 ROOT="$WORK/rootfs"
@@ -30,13 +33,20 @@ mkdir -p "$OUT" "$ISO/live" "$ISO/boot/grub"
 
 # ------------------------------------------------------------------ 1 ------
 say "Building the Juniper system (Debian $SUITE) in $ROOT"
-mmdebstrap --mode=root --variant=important --keyring="$KEYRING" \
+ca_opts=()
+if [ -n "$EXTRA_CA" ]; then
+    # same path outside and inside the new system, so apt finds it in both
+    cp "$EXTRA_CA" /etc/juniper-build-ca.crt
+    ca_opts=(--aptopt='Acquire::https::CaInfo "/etc/juniper-build-ca.crt"'
+             --setup-hook='mkdir -p "$1/etc" && cp /etc/juniper-build-ca.crt "$1/etc/"')
+fi
+mmdebstrap --mode=root --variant=important --keyring="$KEYRING" "${ca_opts[@]}" \
     --components="main contrib non-free-firmware" \
     --include="linux-image-amd64,live-boot,live-config,live-config-systemd,systemd-sysv,sudo,locales,console-setup,keyboard-configuration,network-manager,ca-certificates,rsync" \
     --customize-hook='mkdir -p "$1/tmp/juniper-os"' \
     --customize-hook="copy-in $REPO/juniper-setup.sh $REPO/rootfs $REPO/theme $REPO/iso /tmp/juniper-os/" \
     --customize-hook='chroot "$1" bash /tmp/juniper-os/iso/chroot-pc.sh' \
-    --customize-hook='rm -rf "$1/tmp/juniper-os"' \
+    --customize-hook='rm -rf "$1/tmp/juniper-os" "$1/etc/juniper-build-ca.crt" "$1/etc/apt/apt.conf.d/99mmdebstrap"' \
     "$SUITE" "$ROOT" "$MIRROR"
 
 # ------------------------------------------------------------------ 2 ------
@@ -63,4 +73,5 @@ grub-mkrescue -o "$OUT/$NAME.iso" "$ISO" -- -volid "JUNIPER_OS"
 (cd "$OUT" && sha256sum "$NAME.iso" > "$NAME.iso.sha256")
 ls -lh "$OUT/$NAME.iso"
 [ -n "${KEEP_WORK:-}" ] || rm -rf "$WORK"
+rm -f /etc/juniper-build-ca.crt
 say "Done: $OUT/$NAME.iso"

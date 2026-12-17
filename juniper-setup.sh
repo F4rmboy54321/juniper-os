@@ -91,7 +91,12 @@ pkgs_device=(
     python3-libgpiod gpiod
 )
 
-available() { apt-cache show "$1" >/dev/null 2>&1; }
+# A package counts only if apt can actually install it (not just knows the name)
+available() {
+    local info
+    info="$(apt-cache policy "$1" 2>/dev/null || true)"
+    [[ "$info" == *"Candidate: "* && "$info" != *"Candidate: (none)"* ]]
+}
 
 if [ "$DO_APT" = yes ]; then
     say "Installing the desktop (this can take a while)"

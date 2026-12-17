@@ -13,9 +13,9 @@ locale-gen
 echo 'LANG=en_US.UTF-8' > /etc/default/locale
 
 cat > /etc/apt/sources.list <<'EOF'
-deb http://deb.debian.org/debian trixie main contrib non-free-firmware
-deb http://deb.debian.org/debian trixie-updates main contrib non-free-firmware
-deb http://deb.debian.org/debian-security trixie-security main contrib non-free-firmware
+deb https://deb.debian.org/debian trixie main contrib non-free-firmware
+deb https://deb.debian.org/debian trixie-updates main contrib non-free-firmware
+deb https://deb.debian.org/debian-security trixie-security main contrib non-free-firmware
 EOF
 apt-get update
 
@@ -29,11 +29,16 @@ pc_pkgs=(
     dosfstools e2fsprogs btrfs-progs xfsprogs cryptsetup ntfs-3g
     calamares qml-module-qtquick2 qml-module-qtquick-window2 qml-module-qtquick-controls2
     squashfs-tools libpwquality-tools
-    bash-completion nano curl wget less
+    bash-completion nano curl wget less zstd
 )
 want=()
 for p in "${pc_pkgs[@]}"; do
-    apt-cache show "$p" >/dev/null 2>&1 && want+=("$p") || echo "skipping missing package: $p"
+    info="$(apt-cache policy "$p" 2>/dev/null || true)"
+    if [[ "$info" == *"Candidate: "* && "$info" != *"Candidate: (none)"* ]]; then
+        want+=("$p")
+    else
+        echo "skipping missing package: $p"
+    fi
 done
 apt-get install -y --no-install-recommends "${want[@]}"
 

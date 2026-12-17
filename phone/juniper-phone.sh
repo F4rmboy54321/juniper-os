@@ -43,6 +43,9 @@ cat > "$PREFIX/bin/juniper" <<'EOF'
 pkill -f "termux-x11 :0" 2>/dev/null
 pulseaudio --start --exit-idle-time=-1 \
     --load="module-native-protocol-tcp auth-ip-acl=127.0.0.1 auth-anonymous=1" 2>/dev/null
+# Full screen, and no extra key bar covering the taskbar at the bottom
+command -v termux-x11-preference >/dev/null && termux-x11-preference \
+    "fullscreen"="true" "showAdditionalKbd"="false" "hideCutout"="true" >/dev/null 2>&1
 termux-x11 :0 >/dev/null 2>&1 &
 sleep 3
 am start --user 0 -n com.termux.x11/com.termux.x11.MainActivity >/dev/null 2>&1
