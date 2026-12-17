@@ -101,6 +101,11 @@ def apply_lock(minutes=None):
         minutes = lock_minutes()
     write_ini(APPEARANCE, "appearance", {"lock_minutes": minutes})
     secs = int(minutes) * 60
+    try:
+        if "boot=live" in open("/proc/cmdline").read():
+            secs = 0                    # never lock while trying Juniper from USB
+    except OSError:
+        pass
     if shutil.which("xset"):
         subprocess.run(["xset", "s", str(secs), str(secs)] if secs else ["xset", "s", "off"],
                        capture_output=True)

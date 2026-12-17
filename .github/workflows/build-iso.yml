@@ -1,0 +1,51 @@
+# Builds the Juniper OS .iso and publishes it on the Releases page.
+# Run it from the "Actions" tab (Build Juniper ISO > Run workflow),
+# or push a tag like v0.2-beta.
+name: Build Juniper ISO
+
+on:
+  workflow_dispatch:
+  push:
+    tags: [ "v*" ]
+
+permissions:
+  contents: write
+
+jobs:
+  iso:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Make room on the build machine
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mmdebstrap debian-archive-keyring \
+            squashfs-tools xorriso grub-pc-bin grub-efi-amd64-bin grub-common mtools \
+            dosfstools librsvg2-bin
+
+      - name: Build the ISO
+        run: sudo WORK=/mnt/juniper-work iso/build-iso.sh "$PWD/out"
+
+      - name: Publish on the Releases page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="$(tr ' ' '-' < rootfs/etc/juniper/version)"
+          TAG="${GITHUB_REF_NAME}"
+          [ "${GITHUB_REF_TYPE}" = tag ] || TAG="v${VERSION}"
+          NOTES="Juniper OS ${VERSION} for PCs and laptops (64-bit).
+          Write the .iso to a USB stick with balenaEtcher or Rufus, then start the computer from the USB stick.
+          Secure Boot must be turned off in the computer's settings for this beta."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" out/*.iso out/*.sha256 --clobber
+          else
+            gh release create "$TAG" out/*.iso out/*.sha256 --prerelease \
+              --title "Juniper OS ${VERSION}" --notes "$NOTES"
+          fi

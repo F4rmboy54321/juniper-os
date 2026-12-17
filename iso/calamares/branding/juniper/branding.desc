@@ -1,0 +1,36 @@
+---
+componentName:  juniper
+welcomeStyleCalamares: false
+welcomeExpandingLogo: true
+windowExpanding: normal
+windowSize: 900px,600px
+windowPlacement: center
+sidebar: widget
+navigation: widget
+
+strings:
+    productName:         "Juniper OS"
+    shortProductName:    "Juniper"
+    version:             "0.2 beta"
+    shortVersion:        "0.2"
+    versionedName:       "Juniper OS 0.2 beta"
+    shortVersionedName:  "Juniper 0.2"
+    bootloaderEntryName: "Juniper"
+    productUrl:          "https://github.com/F4rmboy54321/juniper-os"
+    supportUrl:          "https://github.com/F4rmboy54321/juniper-os"
+    knownIssuesUrl:      "https://github.com/F4rmboy54321/juniper-os"
+    releaseNotesUrl:     "https://github.com/F4rmboy54321/juniper-os"
+
+images:
+    productIcon:    "logo.png"
+    productLogo:    "logo.png"
+    productWelcome: "welcome.png"
+
+style:
+    SidebarBackground:        "#202020"
+    SidebarText:              "#FFFFFF"
+    SidebarTextCurrent:       "#FFFFFF"
+    SidebarBackgroundCurrent: "#0067C0"
+
+slideshow:     "show.qml"
+slideshowAPI:  2
