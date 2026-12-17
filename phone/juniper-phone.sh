@@ -6,6 +6,7 @@
 #   - Termux:X11    from github.com/termux/termux-x11/releases
 #
 # Then, in Termux:
+#   pkg upgrade -y
 #   pkg install -y git
 #   git clone https://github.com/F4rmboy54321/juniper-os
 #   bash juniper-os/phone/juniper-phone.sh
@@ -16,8 +17,10 @@ set -e
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 [ -n "$PREFIX" ] && [ -d "$PREFIX" ] || { echo "Run this inside the Termux app."; exit 1; }
 
+echo "==> Updating Termux (everything must be up to date, or apps break)"
+yes | pkg upgrade -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold"
+
 echo "==> Installing Termux packages"
-pkg update -y
 pkg install -y x11-repo
 pkg install -y termux-x11-nightly proot-distro pulseaudio
 

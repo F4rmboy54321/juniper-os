@@ -36,6 +36,7 @@ See [`phone/juniper-phone.sh`](phone/juniper-phone.sh). In short: install
 **Termux** and **Termux:X11** (from F-Droid / GitHub, not the Play Store), then
 in Termux:
 ```
+pkg upgrade -y
 pkg install -y git
 git clone https://github.com/F4rmboy54321/juniper-os
 bash juniper-os/phone/juniper-phone.sh
