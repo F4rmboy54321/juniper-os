@@ -7,7 +7,7 @@
 #
 # Then, in Termux:
 #   pkg install -y git
-#   git clone https://github.com/<you>/juniper-os
+#   git clone https://github.com/F4rmboy54321/juniper-os
 #   bash juniper-os/phone/juniper-phone.sh
 #
 # After it finishes, type  juniper  to start the desktop.

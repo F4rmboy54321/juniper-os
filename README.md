@@ -21,7 +21,7 @@ A lightweight, Windows 11-style desktop built on Debian, made for the
 2. Open a terminal and run:
    ```
    sudo apt install -y git
-   git clone https://github.com/<you>/juniper-os
+   git clone https://github.com/F4rmboy54321/juniper-os
    cd juniper-os
    sudo ./juniper-setup.sh
    sudo reboot
@@ -37,7 +37,7 @@ See [`phone/juniper-phone.sh`](phone/juniper-phone.sh). In short: install
 in Termux:
 ```
 pkg install -y git
-git clone https://github.com/<you>/juniper-os
+git clone https://github.com/F4rmboy54321/juniper-os
 bash juniper-os/phone/juniper-phone.sh
 juniper
 ```
