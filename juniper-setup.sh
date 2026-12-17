@@ -33,14 +33,16 @@ warn() { printf '\033[1;33m!!\033[0m %s\n' "$*"; }
 if [ -z "$TARGET_USER" ]; then
     TARGET_USER="${SUDO_USER:-}"
     [ "$TARGET_USER" = root ] && TARGET_USER=""
-    [ -n "$TARGET_USER" ] || TARGET_USER="$(getent passwd 1000 | cut -d: -f1 || true)"
+    [ -n "$TARGET_USER" ] || [ "$PHONE" = yes ] || TARGET_USER="$(getent passwd 1000 | cut -d: -f1 || true)"
 fi
 if [ -z "$TARGET_USER" ]; then
     if [ "$PHONE" = yes ]; then
         TARGET_USER=juniper
-        say "Creating user '$TARGET_USER'"
-        useradd -m -s /bin/bash -G sudo "$TARGET_USER" 2>/dev/null || useradd -m -s /bin/bash "$TARGET_USER"
-        passwd -d "$TARGET_USER" >/dev/null
+        if ! id "$TARGET_USER" >/dev/null 2>&1; then
+            say "Creating user '$TARGET_USER'"
+            useradd -m -s /bin/bash -G sudo "$TARGET_USER" 2>/dev/null || useradd -m -s /bin/bash "$TARGET_USER"
+            passwd -d "$TARGET_USER" >/dev/null
+        fi
     else
         echo "Couldn't find your user account. Run again with: --user YOURNAME"; exit 1
     fi
