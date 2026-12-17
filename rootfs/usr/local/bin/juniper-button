@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """Juniper OS front-button service.
 
 Watches one GPIO pin wired to a push button (button connects the pin to GND).
@@ -183,4 +183,11 @@ def _mtime(path):
 
 
 if __name__ == "__main__":
+    # "juniper-button --press short|double|hold" pretends the button was
+    # pressed. Used by a keyboard shortcut on the phone preview (no GPIO).
+    if len(sys.argv) == 3 and sys.argv[1] == "--press":
+        run_action(load_config(), sys.argv[2])
+        sys.exit(0)
+    if not os.path.exists(load_config()["chip"]):
+        sys.exit("No GPIO chip on this device; use --press to simulate.")
     main()

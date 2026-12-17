@@ -1,0 +1,5 @@
+# Juniper OS: put Juniper's desktop defaults ahead of the stock XFCE ones.
+case ":${XDG_CONFIG_DIRS}:" in
+  *:/etc/xdg/juniper:*) ;;
+  *) XDG_CONFIG_DIRS="/etc/xdg/juniper:${XDG_CONFIG_DIRS:-/etc/xdg}"; export XDG_CONFIG_DIRS ;;
+esac

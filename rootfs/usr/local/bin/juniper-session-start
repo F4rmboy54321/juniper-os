@@ -1,0 +1,9 @@
+#!/bin/sh
+# Runs at every desktop login.
+# 1. First login only: apply the Juniper look (theme, wallpaper on every screen).
+juniper-settings --first-login
+# 2. Start the front-button service if this device has GPIO pins.
+if [ -e /dev/gpiochip0 ]; then
+    pkill -u "$(id -u)" -f '/usr/local/bin/juniper-button$' 2>/dev/null
+    exec /usr/local/bin/juniper-button >"${XDG_RUNTIME_DIR:-/tmp}/juniper-button.log" 2>&1
+fi

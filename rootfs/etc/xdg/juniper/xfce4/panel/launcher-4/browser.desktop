@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Web Browser
+Comment=Browse the web
+Exec=x-www-browser
+Icon=web-browser
+NoDisplay=false
+Terminal=false

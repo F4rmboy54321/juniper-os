@@ -1,0 +1,416 @@
+#!/usr/bin/python3
+"""Juniper Settings: a small Windows 11-style settings app for Juniper OS.
+
+GUI:   juniper-settings [--page personalization|button|about]
+CLI:   juniper-settings --apply-mode light|dark
+       juniper-settings --set-wallpaper FILE
+       juniper-settings --first-login      (run once by the session)
+"""
+
+import configparser
+import os
+import platform
+import shutil
+import subprocess
+import sys
+
+HOME = os.path.expanduser("~")
+CONF_DIR = os.path.join(HOME, ".config", "juniper")
+BUTTON_USER = os.path.join(CONF_DIR, "button.conf")
+BUTTON_SYSTEM = "/etc/juniper/button.conf"
+APPEARANCE = os.path.join(CONF_DIR, "appearance.conf")
+WALL_DIR = "/usr/share/backgrounds/juniper"
+DEFAULT_WALL = {m: f"{WALL_DIR}/juniper-{m}.svg" for m in ("light", "dark")}
+VERSION_FILE = "/etc/juniper/version"
+
+
+# ============================================================ helpers ======
+def xfconf(channel, prop, value=None, typ="string"):
+    """Read (value=None) or write an xfconf setting."""
+    if not shutil.which("xfconf-query"):
+        return None
+    if value is None:
+        r = subprocess.run(["xfconf-query", "-c", channel, "-p", prop],
+                           capture_output=True, text=True)
+        return r.stdout.strip() if r.returncode == 0 else None
+    subprocess.run(["xfconf-query", "-c", channel, "-p", prop, "-n",
+                    "-t", typ, "-s", str(value).lower() if typ == "bool" else str(value)],
+                   capture_output=True)
+
+
+def read_ini(path, section):
+    cp = configparser.ConfigParser()
+    cp.read(path)
+    return dict(cp[section]) if cp.has_section(section) else {}
+
+
+def write_ini(path, section, values):
+    cp = configparser.ConfigParser()
+    cp.read(path)
+    if not cp.has_section(section):
+        cp.add_section(section)
+    for k, v in values.items():
+        cp.set(section, k, str(v))
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        cp.write(f)
+    os.replace(tmp, path)
+
+
+def current_mode():
+    return read_ini(APPEARANCE, "appearance").get("mode", "light")
+
+
+def monitor_names():
+    names = set()
+    try:
+        out = subprocess.run(["xrandr", "--listmonitors"], capture_output=True,
+                             text=True).stdout
+        for line in out.splitlines()[1:]:
+            names.add(line.split()[-1])
+    except OSError:
+        pass
+    return names
+
+
+def set_wallpaper(path):
+    """Set the wallpaper on every monitor xfdesktop knows about (and any
+    monitor xrandr reports, so it works on the very first login too)."""
+    props = []
+    listing = subprocess.run(["xfconf-query", "-c", "xfce4-desktop", "-l"],
+                             capture_output=True, text=True).stdout
+    for p in listing.split():
+        if p.endswith("/last-image"):
+            props.append(p)
+    for name in monitor_names() | {"0", "screen", "default"}:
+        props.append(f"/backdrop/screen0/monitor{name}/workspace0/last-image")
+    for p in set(props):
+        xfconf("xfce4-desktop", p, path)
+        xfconf("xfce4-desktop", p.replace("last-image", "image-style"), 5, "int")
+    write_ini(APPEARANCE, "appearance", {"wallpaper": path})
+
+
+def apply_mode(mode):
+    theme = "Juniper-Dark" if mode == "dark" else "Juniper-Light"
+    xfconf("xsettings", "/Net/ThemeName", theme)
+    xfconf("xfwm4", "/general/theme", theme)
+    # Let GTK4/libadwaita apps follow too
+    if shutil.which("gsettings"):
+        subprocess.run(["gsettings", "set", "org.gnome.desktop.interface",
+                        "color-scheme", "prefer-dark" if mode == "dark" else "default"],
+                       capture_output=True)
+    wall = read_ini(APPEARANCE, "appearance").get("wallpaper", "")
+    write_ini(APPEARANCE, "appearance", {"mode": mode})
+    if not wall or wall in DEFAULT_WALL.values():
+        set_wallpaper(DEFAULT_WALL[mode])
+
+
+def first_login():
+    marker = os.path.join(CONF_DIR, ".first-login-done")
+    if os.path.exists(marker):
+        return
+    apply_mode(current_mode())
+    os.makedirs(CONF_DIR, exist_ok=True)
+    open(marker, "w").close()
+
+
+# ==================================================================== GUI ===
+BUTTON_ACTIONS = [
+    ("none", "Do nothing"),
+    ("start-menu", "Open the Start menu"),
+    ("screenshot", "Take a screenshot"),
+    ("lock", "Lock the screen"),
+    ("mute", "Mute / unmute sound"),
+    ("show-desktop", "Show the desktop"),
+    ("file-manager", "Open Files"),
+    ("terminal", "Open Terminal"),
+    ("browser", "Open the web browser"),
+    ("power-menu", "Show the power menu"),
+    ("suspend", "Sleep"),
+    ("reboot", "Restart"),
+    ("custom", "Run my own command…"),
+]
+HOLD_ACTIONS = [
+    ("shutdown", "Shut down"),
+    ("power-menu", "Show the power menu"),
+    ("reboot", "Restart"),
+    ("none", "Do nothing"),
+]
+
+
+def run_gui(start_page):
+    import gi
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gtk, Pango
+
+    def label(text, cls=None, xalign=0, wrap=False):
+        lb = Gtk.Label(label=text, xalign=xalign)
+        if wrap:
+            lb.set_line_wrap(True)
+            lb.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        if cls:
+            lb.get_style_context().add_class(cls)
+        return lb
+
+    def card(title, subtitle, widget):
+        """A Windows 11-style settings row: text on the left, control right."""
+        box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=16)
+        box.get_style_context().add_class("juniper-card")
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        text.pack_start(label(title), False, False, 0)
+        if subtitle:
+            text.pack_start(label(subtitle, "juniper-dim", wrap=True), False, False, 0)
+        box.pack_start(text, True, True, 0)
+        if widget:
+            widget.set_valign(Gtk.Align.CENTER)
+            box.pack_end(widget, False, False, 0)
+        return box
+
+    def page(title):
+        outer = Gtk.ScrolledWindow()
+        outer.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        vb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        vb.set_margin_top(24)
+        vb.set_margin_bottom(24)
+        vb.set_margin_start(32)
+        vb.set_margin_end(32)
+        vb.pack_start(label(title, "juniper-page-title"), False, False, 12)
+        outer.add(vb)
+        return outer, vb
+
+    def combo(options, active, on_change):
+        c = Gtk.ComboBoxText()
+        for key, text in options:
+            c.append(key, text)
+        c.set_active_id(active if active in dict(options) else options[0][0])
+        c.connect("changed", lambda w: on_change(w.get_active_id()))
+        return c
+
+    # ---------------------------------------------------------------- pages
+    def personalization_page():
+        sw, vb = page("Personalization")
+
+        mode_combo = combo([("light", "Light"), ("dark", "Dark")], current_mode(),
+                           apply_mode)
+        vb.pack_start(card("Choose your mode",
+                           "Change the colors of windows, menus and the taskbar",
+                           mode_combo), False, False, 0)
+
+        # wallpaper picker
+        walls = Gtk.Box(spacing=8)
+        for m in ("light", "dark"):
+            b = Gtk.Button(label=m.capitalize())
+            b.connect("clicked", lambda _b, p=DEFAULT_WALL[m]: set_wallpaper(p))
+            walls.pack_start(b, False, False, 0)
+        browse = Gtk.Button(label="Browse photos…")
+
+        def pick(_b):
+            dlg = Gtk.FileChooserDialog(title="Choose a wallpaper", parent=win,
+                                        action=Gtk.FileChooserAction.OPEN)
+            dlg.add_buttons("Cancel", Gtk.ResponseType.CANCEL,
+                            "Choose", Gtk.ResponseType.OK)
+            f = Gtk.FileFilter()
+            f.set_name("Pictures")
+            f.add_mime_type("image/*")
+            dlg.add_filter(f)
+            if dlg.run() == Gtk.ResponseType.OK:
+                set_wallpaper(dlg.get_filename())
+            dlg.destroy()
+
+        browse.connect("clicked", pick)
+        walls.pack_start(browse, False, False, 0)
+        vb.pack_start(card("Background", "Pick a Juniper wallpaper or your own photo",
+                           walls), False, False, 0)
+
+        # taskbar alignment: center (Windows 11) or left (classic)
+        centered = xfconf("xfce4-panel", "/plugins/plugin-1/expand") != "false"
+        align = combo([("center", "Center"), ("left", "Left")],
+                      "center" if centered else "left",
+                      lambda v: xfconf("xfce4-panel", "/plugins/plugin-1/expand",
+                                       v == "center", "bool"))
+        vb.pack_start(card("Taskbar alignment",
+                           "Where the Start button and apps sit on the taskbar",
+                           align), False, False, 0)
+        return sw
+
+    def button_page():
+        sw, vb = page("Front button")
+        conf = {}
+        conf.update(read_ini(BUTTON_SYSTEM, "button"))
+        conf.update(read_ini(BUTTON_USER, "button"))
+
+        def save(key, value):
+            write_ini(BUTTON_USER, "button", {key: value})
+
+        line = conf.get("line", "").strip()
+        if line:
+            status = f"Connected on GPIO line {line} ({conf.get('chip', '')})."
+        elif os.path.exists("/dev/gpiochip0"):
+            status = ("Not set up yet. Open Terminal and run:  "
+                      "sudo juniper-button-finder")
+        else:
+            status = ("This device has no GPIO pins, so the button can't be used "
+                      "here. On the phone preview, press Super+F12 to pretend "
+                      "to press it.")
+        vb.pack_start(card("Button status", status, None), False, False, 0)
+
+        # --- short press
+        custom_short = Gtk.Entry(text=conf.get("short_command", ""))
+        custom_short.set_placeholder_text("Command to run, e.g. thunar ~/Downloads")
+        custom_short.connect("changed", lambda e: save("short_command", e.get_text()))
+
+        def on_short(v):
+            save("short_action", v)
+            custom_short.set_visible(v == "custom")
+
+        vb.pack_start(card("Press", "What a quick press of the button does",
+                           combo(BUTTON_ACTIONS, conf.get("short_action", "start-menu"),
+                                 on_short)), False, False, 0)
+        vb.pack_start(custom_short, False, False, 0)
+
+        # --- double press
+        custom_double = Gtk.Entry(text=conf.get("double_command", ""))
+        custom_double.set_placeholder_text("Command to run")
+        custom_double.connect("changed", lambda e: save("double_command", e.get_text()))
+
+        def on_double(v):
+            save("double_action", v)
+            custom_double.set_visible(v == "custom")
+
+        vb.pack_start(card("Double press",
+                           "Two quick presses. Turning this on makes single presses "
+                           "wait a moment to be sure it isn't a double press.",
+                           combo(BUTTON_ACTIONS, conf.get("double_action", "none"),
+                                 on_double)), False, False, 0)
+        vb.pack_start(custom_double, False, False, 0)
+
+        # --- hold
+        vb.pack_start(card("Hold", "What holding the button down does",
+                           combo(HOLD_ACTIONS, conf.get("hold_action", "shutdown"),
+                                 lambda v: save("hold_action", v))), False, False, 0)
+        spin = Gtk.SpinButton.new_with_range(1, 10, 1)
+        spin.set_value(float(conf.get("hold_seconds", 3)))
+        spin.connect("value-changed", lambda s: save("hold_seconds", int(s.get_value())))
+        vb.pack_start(card("Hold time", "Seconds to hold before it counts as a hold",
+                           spin), False, False, 0)
+
+        sw_notify = Gtk.Switch(active=conf.get("notify", "yes") in ("yes", "true", "1"))
+        sw_notify.connect("notify::active",
+                          lambda s, _p: save("notify", "yes" if s.get_active() else "no"))
+        vb.pack_start(card("Warning popup",
+                           "Show \u201cKeep holding to shut down\u201d while you hold",
+                           sw_notify), False, False, 0)
+
+        sw.connect("map", lambda *_: (
+            custom_short.set_visible(conf.get("short_action") == "custom"),
+            custom_double.set_visible(conf.get("double_action") == "custom")))
+        return sw
+
+    def about_page():
+        sw, vb = page("About")
+        top = Gtk.Box(spacing=16)
+        img = Gtk.Image.new_from_icon_name("juniper-logo", Gtk.IconSize.DIALOG)
+        img.set_pixel_size(72)
+        top.pack_start(img, False, False, 0)
+        tb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        version = "beta"
+        try:
+            version = open(VERSION_FILE).read().strip()
+        except OSError:
+            pass
+        name = label("Juniper OS")
+        name.get_style_context().add_class("juniper-page-title")
+        tb.pack_start(name, False, False, 0)
+        tb.pack_start(label(f"Version {version}", "juniper-dim"), False, False, 0)
+        top.pack_start(tb, False, False, 0)
+        vb.pack_start(top, False, False, 8)
+
+        model = "Unknown device"
+        for p in ("/proc/device-tree/model", "/sys/firmware/devicetree/base/model"):
+            try:
+                model = open(p).read().strip("\x00\n ")
+                break
+            except OSError:
+                pass
+        mem = "?"
+        try:
+            for ln in open("/proc/meminfo"):
+                if ln.startswith("MemTotal"):
+                    mem = f"{int(ln.split()[1]) / 1024 / 1024:.1f} GB"
+        except OSError:
+            pass
+        du = shutil.disk_usage("/")
+        cpu = f"{os.cpu_count()} cores, {platform.machine()}"
+        base = "Debian"
+        try:
+            for ln in open("/etc/os-release"):
+                if ln.startswith("PRETTY_NAME="):
+                    base = ln.split("=", 1)[1].strip().strip('"')
+        except OSError:
+            pass
+        for k, v in (("Device", model), ("Processor", cpu), ("Memory", mem),
+                     ("Storage", f"{du.used / 1e9:.1f} GB used of {du.total / 1e9:.1f} GB"),
+                     ("Built on", base), ("Linux kernel", platform.release())):
+            vb.pack_start(card(k, None, label(v, "juniper-dim", xalign=1)), False, False, 0)
+        return sw
+
+    # ---------------------------------------------------------------- window
+    win = Gtk.Window(title="Settings")
+    win.set_default_size(920, 640)
+    win.set_icon_name("juniper-settings")
+    win.connect("destroy", Gtk.main_quit)
+
+    stack = Gtk.Stack()
+    stack.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+    pages = [
+        ("personalization", "Personalization", "preferences-desktop-wallpaper", personalization_page),
+        ("button", "Front button", "input-keyboard", button_page),
+        ("about", "About", "help-about", about_page),
+    ]
+    sidebar = Gtk.ListBox()
+    sidebar.get_style_context().add_class("sidebar")
+    sidebar.set_size_request(240, -1)
+    for key, title, icon, build in pages:
+        stack.add_named(build(), key)
+        row = Gtk.ListBoxRow()
+        row.page_key = key
+        hb = Gtk.Box(spacing=12)
+        hb.pack_start(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.LARGE_TOOLBAR),
+                      False, False, 0)
+        hb.pack_start(label(title), False, False, 0)
+        row.add(hb)
+        sidebar.add(row)
+        if key == start_page:
+            sidebar.select_row(row)
+    sidebar.connect("row-selected",
+                    lambda _l, r: r and stack.set_visible_child_name(r.page_key))
+
+    side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    side.get_style_context().add_class("sidebar")
+    side.set_margin_top(16)
+    side.pack_start(sidebar, True, True, 0)
+
+    root = Gtk.Box()
+    root.pack_start(side, False, False, 0)
+    root.pack_start(stack, True, True, 0)
+    win.add(root)
+    win.show_all()
+    stack.set_visible_child_name(start_page)
+    Gtk.main()
+
+
+def main(argv):
+    if len(argv) >= 2 and argv[0] == "--apply-mode" and argv[1] in ("light", "dark"):
+        apply_mode(argv[1])
+    elif len(argv) >= 2 and argv[0] == "--set-wallpaper":
+        set_wallpaper(os.path.abspath(argv[1]))
+    elif argv[:1] == ["--first-login"]:
+        first_login()
+    else:
+        start = argv[1] if len(argv) >= 2 and argv[0] == "--page" else "personalization"
+        run_gui(start)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

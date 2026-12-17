@@ -1,0 +1,161 @@
+/* Juniper common styles. Appended after light.css or dark.css. */
+
+/* Names other apps (and the XFCE panel) look up */
+@define-color theme_selected_bg_color @j_accent;
+@define-color theme_selected_fg_color @j_accent_fg;
+@define-color accent_color @j_accent;
+@define-color accent_bg_color @j_accent;
+
+window.background, .background { background-color: @j_bg; color: @j_fg; }
+
+/* ---- buttons ---- */
+button {
+  border-radius: 4px;
+  border: 1px solid @j_border;
+  background-image: none;
+  background-color: @j_card;
+  box-shadow: none;
+  text-shadow: none;
+  -gtk-icon-shadow: none;
+  color: @j_fg;
+}
+button:hover { background-color: @j_card_hover; }
+button:active, button:checked { background-color: @j_bg; color: @j_fg_dim; }
+button.flat, button.flat:not(:hover):not(:active):not(:checked) {
+  background-color: transparent; border-color: transparent;
+}
+button.flat:hover { background-color: @j_hover; }
+
+button.suggested-action, button.default {
+  background-color: @j_accent; border-color: @j_accent; color: @j_accent_fg;
+}
+button.suggested-action:hover { background-color: @j_accent_hover; }
+button.destructive-action {
+  background-color: #c42b1c; border-color: #c42b1c; color: #ffffff;
+}
+
+/* ---- text boxes: bottom accent line when focused ---- */
+entry, spinbutton:not(.vertical) {
+  border-radius: 4px;
+  border: 1px solid @j_border;
+  border-bottom-color: @j_border_strong;
+  background-image: none;
+  background-color: @j_card;
+  box-shadow: none;
+  color: @j_fg;
+}
+entry:focus, spinbutton:focus {
+  border-bottom: 2px solid @j_accent;
+  box-shadow: none;
+}
+
+/* ---- selection & toggles ---- */
+selection, *:selected, row:selected, treeview.view:selected,
+iconview:selected, flowboxchild:selected {
+  background-color: @j_accent;
+  color: @j_accent_fg;
+}
+switch { border-radius: 99px; }
+switch slider { border-radius: 99px; }
+switch:checked { background-color: @j_accent; border-color: @j_accent; color: @j_accent_fg; }
+check:checked, radio:checked, check:indeterminate {
+  background-image: none;
+  background-color: @j_accent;
+  border-color: @j_accent;
+  color: @j_accent_fg;
+}
+check { border-radius: 4px; }
+scale highlight, progressbar progress, levelbar block.filled {
+  background-image: none;
+  background-color: @j_accent;
+  border-color: @j_accent;
+}
+scale slider { background-image: none; background-color: @j_card; border: 4px solid @j_accent; }
+link, *:link { color: @j_accent; }
+
+/* ---- menus & popovers: rounded ---- */
+menu, .menu, .context-menu {
+  border-radius: 8px;
+  padding: 4px;
+  background-color: @j_menu;
+  border: 1px solid @j_border;
+}
+menu menuitem, .menu menuitem {
+  border-radius: 4px;
+  padding: 6px 12px;
+  min-height: 20px;
+}
+menu menuitem:hover, .menu menuitem:hover { background-color: @j_hover; color: @j_fg; }
+menu separator { margin: 4px 0; }
+popover, popover.background { border-radius: 8px; }
+tooltip, tooltip.background {
+  border-radius: 4px;
+  background-color: @j_menu;
+  color: @j_fg;
+  border: 1px solid @j_border;
+}
+
+/* ---- thin rounded scrollbars ---- */
+scrollbar slider { border-radius: 99px; min-width: 4px; min-height: 4px; }
+scrollbar { background-color: transparent; border: none; }
+
+/* ---- sidebars (Files, Settings) ---- */
+.sidebar, placessidebar, stacksidebar { background-color: @j_bg; border: none; }
+.sidebar row, stacksidebar row { border-radius: 4px; margin: 1px 6px; padding: 8px 10px; }
+.sidebar row:selected, stacksidebar row:selected {
+  background-color: @j_hover;
+  color: @j_fg;
+  box-shadow: inset 3px 0 @j_accent;
+}
+
+/* ---- the taskbar (xfce4-panel) ---- */
+.xfce4-panel.background {
+  background-color: @j_panel;
+  border-top: 1px solid @j_panel_border;
+  color: @j_fg;
+}
+.xfce4-panel button {
+  border: none;
+  border-radius: 4px;
+  background-color: transparent;
+  box-shadow: none;
+  margin: 4px 1px;
+  padding: 2px 6px;
+  color: @j_fg;
+}
+.xfce4-panel button:hover { background-color: @j_panel_hover; }
+.xfce4-panel button:checked, .xfce4-panel button:active {
+  background-color: @j_panel_hover;
+  box-shadow: inset 0 -3px @j_accent;
+  color: @j_fg;
+}
+.xfce4-panel label { color: @j_fg; }
+
+/* ---- Start menu (Whisker Menu) ---- */
+#whiskermenu-window, #whiskermenu-window .background {
+  background-color: @j_menu;
+}
+#whiskermenu-window entry { border-radius: 99px; padding: 4px 12px; }
+#whiskermenu-window button { border-radius: 4px; }
+#whiskermenu-window treeview.view:selected,
+#whiskermenu-window iconview:selected {
+  background-color: @j_hover;
+  color: @j_fg;
+}
+
+/* ---- Juniper Settings app ---- */
+.juniper-card {
+  background-color: @j_card;
+  border: 1px solid @j_border;
+  border-radius: 6px;
+  padding: 14px 16px;
+}
+.juniper-page-title { font-size: 22pt; font-weight: 600; }
+.juniper-dim { color: @j_fg_dim; }
+.sidebar row:selected:focus, .sidebar row:selected:hover,
+stacksidebar row:selected:focus, list.sidebar row:selected:focus,
+.sidebar row:selected:backdrop, .sidebar row:selected:focus:backdrop {
+  background-color: @j_hover;
+  color: @j_fg;
+  box-shadow: inset 3px 0 @j_accent;
+}

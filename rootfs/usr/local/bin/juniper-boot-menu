@@ -1,0 +1,93 @@
+#!/bin/bash
+# Juniper OS start-up menu, shown when booting from the USB stick.
+#
+#   juniper-boot-menu            (live USB: run by the system at boot)
+#   juniper-boot-menu --preview  (try the menu anywhere; nothing happens)
+#
+# Picks "Try Juniper" by itself after 10 seconds, like most Linux installers.
+
+PREVIEW=no
+[ "${1:-}" = "--preview" ] && PREVIEW=yes
+TIMEOUT=10
+command -v dialog >/dev/null || { echo "Please install 'dialog' first."; exit 1; }
+
+export DIALOGRC=/tmp/juniper-dialogrc.$$
+cat > "$DIALOGRC" <<'EOF'
+use_shadow = OFF
+use_colors = ON
+screen_color = (WHITE,BLUE,ON)
+dialog_color = (BLACK,WHITE,OFF)
+title_color = (BLUE,WHITE,ON)
+border_color = (WHITE,WHITE,ON)
+border2_color = (WHITE,WHITE,ON)
+menubox_border_color = (WHITE,WHITE,ON)
+menubox_border2_color = (WHITE,WHITE,ON)
+item_color = (BLACK,WHITE,OFF)
+item_selected_color = (WHITE,BLUE,ON)
+tag_color = (BLUE,WHITE,ON)
+tag_selected_color = (WHITE,BLUE,ON)
+tag_key_color = (BLUE,WHITE,ON)
+tag_key_selected_color = (WHITE,BLUE,ON)
+button_active_color = (WHITE,BLUE,ON)
+button_inactive_color = (BLACK,WHITE,OFF)
+button_key_active_color = (WHITE,BLUE,ON)
+button_key_inactive_color = (BLUE,WHITE,OFF)
+button_label_active_color = (WHITE,BLUE,ON)
+button_label_inactive_color = (BLACK,WHITE,ON)
+EOF
+trap 'rm -f "$DIALOGRC"' EXIT
+
+do_it() {  # $1 = what to do
+    if [ "$PREVIEW" = yes ]; then
+        dialog --backtitle "Juniper OS (beta) - preview" --title "Preview" \
+               --msgbox "\nOn the real USB stick this would now:\n\n  $2\n\nNothing was changed (this is only a preview)." 12 60
+        return 1   # back to the menu
+    fi
+    case "$1" in
+        live)    return 0 ;;
+        install) exec juniper-installer ;;
+        toram)   echo toram > /run/juniper-boot-choice; return 0 ;;
+        safe)    echo safe-graphics > /run/juniper-boot-choice; return 0 ;;
+        check)   juniper-check-media; return 1 ;;
+        shell)   clear; echo "Type 'exit' to go back to the menu."; bash; return 1 ;;
+        reboot)  systemctl reboot ;;
+        off)     systemctl poweroff ;;
+    esac
+}
+
+while true; do
+    if [ "$TIMEOUT" -gt 0 ]; then
+        t=(--timeout "$TIMEOUT"); hint="Starting \"Try Juniper\" by itself in $TIMEOUT seconds..."
+    else
+        t=(); hint=""
+    fi
+    choice=$(dialog --backtitle "Juniper OS (beta)" \
+        --title " Welcome to Juniper " "${t[@]}" \
+        --default-item live --no-cancel --no-tags \
+        --menu "\nChoose what to do with the arrow keys, then press Enter.\n$hint" 20 72 9 \
+        live    "Try Juniper            (nothing is changed)" \
+        install "Install Juniper        (to the microSD card)" \
+        toram   "Try Juniper from memory (you can unplug the USB)" \
+        safe    "Try Juniper - safe graphics (if the screen is blank)" \
+        check   "Check the USB stick for errors" \
+        shell   "Advanced: command line" \
+        reboot  "Restart" \
+        off     "Shut down" \
+        3>&1 1>&2 2>&3)
+    rc=$?
+    TIMEOUT=0                               # no countdown after the first time
+    [ $rc -eq 255 ] && choice=live          # timed out -> default
+    [ -z "$choice" ] && choice=live
+    case "$choice" in
+        live)    msg="Start the live desktop from the USB stick." ;;
+        install) msg="Open the installer to copy Juniper to the microSD card." ;;
+        toram)   msg="Copy Juniper into memory, then start (USB can be removed)." ;;
+        safe)    msg="Start with basic display settings for problem screens." ;;
+        check)   msg="Check every file on the USB stick for damage." ;;
+        shell)   msg="Open a text command line." ;;
+        reboot)  msg="Restart the computer." ;;
+        off)     msg="Turn the computer off." ;;
+    esac
+    do_it "$choice" "$msg" && break
+done
+clear

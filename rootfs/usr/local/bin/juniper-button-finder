@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 """Find which GPIO line the front button is wired to.
 
 Run it, then press and release the button a few times. Every free GPIO line

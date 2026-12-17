@@ -1,0 +1,19 @@
+/* Juniper-Dark: Adwaita-dark underneath, Windows 11 style on top */
+@import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained-dark.css");
+
+@define-color j_accent #4cc2ff;
+@define-color j_accent_hover #47b1e8;
+@define-color j_accent_fg #000000;
+@define-color j_bg #202020;
+@define-color j_card #2b2b2b;
+@define-color j_card_hover #323232;
+@define-color j_fg #ffffff;
+@define-color j_fg_dim #c5c5c5;
+@define-color j_border rgba(255, 255, 255, 0.08);
+@define-color j_border_strong rgba(255, 255, 255, 0.55);
+@define-color j_hover rgba(255, 255, 255, 0.06);
+@define-color j_press rgba(255, 255, 255, 0.04);
+@define-color j_panel rgba(28, 28, 28, 0.96);
+@define-color j_panel_border rgba(255, 255, 255, 0.08);
+@define-color j_panel_hover rgba(255, 255, 255, 0.08);
+@define-color j_menu #2c2c2c;
