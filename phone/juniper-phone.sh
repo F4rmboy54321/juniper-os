@@ -17,6 +17,9 @@ set -e
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 [ -n "$PREFIX" ] && [ -d "$PREFIX" ] || { echo "Run this inside the Termux app."; exit 1; }
 
+# Keep Android from pausing Termux during the long install
+command -v termux-wake-lock >/dev/null && termux-wake-lock
+
 echo "==> Updating Termux (everything must be up to date, or apps break)"
 yes | pkg upgrade -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold"
 
@@ -31,7 +34,7 @@ fi
 
 echo "==> Installing Juniper inside Debian (this takes 10-20 minutes)"
 proot-distro login debian --bind "$REPO:/opt/juniper-os" -- bash -c \
-    "apt-get update && apt-get install -y sudo && bash /opt/juniper-os/juniper-setup.sh --phone --yes"
+    "dpkg --configure -a; apt-get -f install -y; apt-get update && apt-get install -y sudo && bash /opt/juniper-os/juniper-setup.sh --phone --yes"
 
 echo "==> Adding the 'juniper' command"
 cat > "$PREFIX/bin/juniper" <<'EOF'
@@ -49,6 +52,7 @@ proot-distro login debian --shared-tmp --user juniper -- env \
     dbus-launch --exit-with-session startxfce4
 EOF
 chmod +x "$PREFIX/bin/juniper"
+command -v termux-wake-unlock >/dev/null && termux-wake-unlock
 
 echo
 echo "All done! Type  juniper  to start Juniper OS."

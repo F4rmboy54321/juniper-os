@@ -71,6 +71,8 @@ available() { apt-cache show "$1" >/dev/null 2>&1; }
 if [ "$DO_APT" = yes ]; then
     say "Installing the desktop (this can take a while)"
     export DEBIAN_FRONTEND=noninteractive
+    # Finish any install that was interrupted earlier (e.g. power loss)
+    dpkg --configure -a || true
     apt-get update
     want=("${pkgs_core[@]}")
     [ "$PHONE" = no ] && want+=("${pkgs_device[@]}")
