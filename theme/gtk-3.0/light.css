@@ -1,9 +1,6 @@
 /* Juniper-Light: Adwaita underneath, Windows 11 style on top */
 @import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained.css");
 
-@define-color j_accent #0067c0;
-@define-color j_accent_hover #1975c5;
-@define-color j_accent_fg #ffffff;
 @define-color j_bg #f3f3f3;
 @define-color j_card #fbfbfb;
 @define-color j_card_hover #f6f6f6;

@@ -2,7 +2,7 @@
 """Juniper Settings: a small Windows 11-style settings app for Juniper OS.
 
 GUI:   juniper-settings [--page personalization|button|about]
-CLI:   juniper-settings --apply-mode light|dark
+CLI:   juniper-settings --apply-mode light|dark [blue|orange|green|purple]
        juniper-settings --set-wallpaper FILE
        juniper-settings --first-login      (run once by the session)
 """
@@ -20,8 +20,13 @@ BUTTON_USER = os.path.join(CONF_DIR, "button.conf")
 BUTTON_SYSTEM = "/etc/juniper/button.conf"
 APPEARANCE = os.path.join(CONF_DIR, "appearance.conf")
 WALL_DIR = "/usr/share/backgrounds/juniper"
-DEFAULT_WALL = {m: f"{WALL_DIR}/juniper-{m}.svg" for m in ("light", "dark")}
 VERSION_FILE = "/etc/juniper/version"
+EDITION_FILE = "/etc/juniper/edition.conf"
+ACCENTS = [("blue", "Blue", "#0067c0"), ("orange", "Orange", "#c24e00"),
+           ("green", "Green", "#107c41"), ("purple", "Purple", "#7a4fb5")]
+LOCK_CHOICES = [("5", "After 5 minutes"), ("10", "After 10 minutes"),
+                ("15", "After 15 minutes"), ("30", "After 30 minutes"),
+                ("0", "Never")]
 
 
 # ============================================================ helpers ======
@@ -58,8 +63,47 @@ def write_ini(path, section, values):
     os.replace(tmp, path)
 
 
+def edition():
+    """Juniper (PCs, blue) or Orange Juniper (Orange Pi, orange)."""
+    e = {"id": "juniper", "name": "Juniper OS", "accent": "blue", "wallpaper": "juniper"}
+    e.update(read_ini(EDITION_FILE, "edition"))
+    return e
+
+
+def default_wall(mode):
+    return f"{WALL_DIR}/{edition()['wallpaper']}-{mode}.svg"
+
+
+def all_default_walls():
+    return {f"{WALL_DIR}/{ed}-{m}.svg" for ed in ("juniper", "orange") for m in ("light", "dark")}
+
+
 def current_mode():
     return read_ini(APPEARANCE, "appearance").get("mode", "light")
+
+
+def current_accent():
+    return read_ini(APPEARANCE, "appearance").get("accent", edition()["accent"])
+
+
+def theme_name(mode, accent):
+    name = "Juniper-Dark" if mode == "dark" else "Juniper-Light"
+    return name if accent == "blue" else f"{name}-{accent.capitalize()}"
+
+
+def lock_minutes():
+    return read_ini(APPEARANCE, "appearance").get("lock_minutes", "10")
+
+
+def apply_lock(minutes=None):
+    """Lock the screen after this many idle minutes (0 = never)."""
+    if minutes is None:
+        minutes = lock_minutes()
+    write_ini(APPEARANCE, "appearance", {"lock_minutes": minutes})
+    secs = int(minutes) * 60
+    if shutil.which("xset"):
+        subprocess.run(["xset", "s", str(secs), str(secs)] if secs else ["xset", "s", "off"],
+                       capture_output=True)
 
 
 def monitor_names():
@@ -91,19 +135,19 @@ def set_wallpaper(path):
     write_ini(APPEARANCE, "appearance", {"wallpaper": path})
 
 
-def apply_mode(mode):
-    theme = "Juniper-Dark" if mode == "dark" else "Juniper-Light"
-    xfconf("xsettings", "/Net/ThemeName", theme)
-    xfconf("xfwm4", "/general/theme", theme)
+def apply_mode(mode, accent=None):
+    accent = accent or current_accent()
+    xfconf("xsettings", "/Net/ThemeName", theme_name(mode, accent))
+    xfconf("xfwm4", "/general/theme", "Juniper-Dark" if mode == "dark" else "Juniper-Light")
     # Let GTK4/libadwaita apps follow too
     if shutil.which("gsettings"):
         subprocess.run(["gsettings", "set", "org.gnome.desktop.interface",
                         "color-scheme", "prefer-dark" if mode == "dark" else "default"],
                        capture_output=True)
     wall = read_ini(APPEARANCE, "appearance").get("wallpaper", "")
-    write_ini(APPEARANCE, "appearance", {"mode": mode})
-    if not wall or wall in DEFAULT_WALL.values():
-        set_wallpaper(DEFAULT_WALL[mode])
+    write_ini(APPEARANCE, "appearance", {"mode": mode, "accent": accent})
+    if not wall or wall in all_default_walls():
+        set_wallpaper(default_wall(mode))
 
 
 def first_login():
@@ -111,6 +155,7 @@ def first_login():
     if os.path.exists(marker):
         return
     apply_mode(current_mode())
+    apply_lock()
     os.makedirs(CONF_DIR, exist_ok=True)
     open(marker, "w").close()
 
@@ -197,11 +242,36 @@ def run_gui(start_page):
                            "Change the colors of windows, menus and the taskbar",
                            mode_combo), False, False, 0)
 
+        # accent color: round swatches like Windows 11
+        swatches = Gtk.Box(spacing=8)
+        group = None
+        css = Gtk.CssProvider()
+        css.load_from_data("".join(
+            f".swatch-{k} {{ background: {c}; min-width: 28px; min-height: 28px;"
+            f" border-radius: 99px; border: 2px solid transparent; padding: 0; }}"
+            f" .swatch-{k}:checked {{ border-color: @j_fg; }}"
+            for k, _t, c in ACCENTS).encode())
+        Gtk.StyleContext.add_provider_for_screen(
+            win.get_screen(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        for key, text, _c in ACCENTS:
+            rb = Gtk.RadioButton.new_from_widget(group)
+            group = group or rb
+            rb.set_mode(False)          # draw as a button, not a radio dot
+            rb.set_tooltip_text(text)
+            rb.get_style_context().add_class(f"swatch-{key}")
+            rb.set_active(key == current_accent())
+            rb.connect("toggled", lambda b, k=key: b.get_active()
+                       and apply_mode(current_mode(), k))
+            swatches.pack_start(rb, False, False, 0)
+        vb.pack_start(card("Accent color",
+                           "Used for highlights, switches and the taskbar",
+                           swatches), False, False, 0)
+
         # wallpaper picker
         walls = Gtk.Box(spacing=8)
         for m in ("light", "dark"):
             b = Gtk.Button(label=m.capitalize())
-            b.connect("clicked", lambda _b, p=DEFAULT_WALL[m]: set_wallpaper(p))
+            b.connect("clicked", lambda _b, m=m: set_wallpaper(default_wall(m)))
             walls.pack_start(b, False, False, 0)
         browse = Gtk.Button(label="Browse photos…")
 
@@ -232,6 +302,10 @@ def run_gui(start_page):
         vb.pack_start(card("Taskbar alignment",
                            "Where the Start button and apps sit on the taskbar",
                            align), False, False, 0)
+
+        vb.pack_start(card("Lock screen",
+                           "Lock the screen when the device hasn't been used for a while",
+                           combo(LOCK_CHOICES, lock_minutes(), apply_lock)), False, False, 0)
         return sw
 
     def button_page():
@@ -310,7 +384,7 @@ def run_gui(start_page):
     def about_page():
         sw, vb = page("About")
         top = Gtk.Box(spacing=16)
-        img = Gtk.Image.new_from_icon_name("juniper-logo", Gtk.IconSize.DIALOG)
+        img = Gtk.Image.new_from_icon_name(edition().get("logo", "juniper-logo"), Gtk.IconSize.DIALOG)
         img.set_pixel_size(72)
         top.pack_start(img, False, False, 0)
         tb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
@@ -319,7 +393,7 @@ def run_gui(start_page):
             version = open(VERSION_FILE).read().strip()
         except OSError:
             pass
-        name = label("Juniper OS")
+        name = label(edition()["name"])
         name.get_style_context().add_class("juniper-page-title")
         tb.pack_start(name, False, False, 0)
         tb.pack_start(label(f"Version {version}", "juniper-dim"), False, False, 0)
@@ -402,11 +476,12 @@ def run_gui(start_page):
 
 def main(argv):
     if len(argv) >= 2 and argv[0] == "--apply-mode" and argv[1] in ("light", "dark"):
-        apply_mode(argv[1])
+        apply_mode(argv[1], argv[2] if len(argv) > 2 else None)
     elif len(argv) >= 2 and argv[0] == "--set-wallpaper":
         set_wallpaper(os.path.abspath(argv[1]))
     elif argv[:1] == ["--first-login"]:
         first_login()
+        apply_lock()                    # idle lock time resets every login
     else:
         start = argv[1] if len(argv) >= 2 and argv[0] == "--page" else "personalization"
         run_gui(start)

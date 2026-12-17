@@ -1,0 +1,5 @@
+# accent   light: color hover text        dark: color hover text
+blue       #0067c0 #1975c5 #ffffff        #4cc2ff #47b1e8 #000000
+orange     #c24e00 #cc5f14 #ffffff        #ff9b50 #f08a3e #000000
+green      #107c41 #2a8a55 #ffffff        #6ccb5f #5fb854 #000000
+purple     #7a4fb5 #8764b8 #ffffff        #c2a8ff #b096f0 #000000

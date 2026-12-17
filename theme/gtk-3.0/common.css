@@ -27,10 +27,15 @@ button.flat, button.flat:not(:hover):not(:active):not(:checked) {
 button.flat:hover { background-color: @j_hover; }
 
 button.suggested-action, button.default {
+  background-image: none; box-shadow: none; text-shadow: none;
   background-color: @j_accent; border-color: @j_accent; color: @j_accent_fg;
 }
-button.suggested-action:hover { background-color: @j_accent_hover; }
+button.suggested-action:hover { background-image: none; background-color: @j_accent_hover; }
+button.suggested-action:active { background-image: none; background-color: @j_accent; opacity: 0.85; }
+button.suggested-action:disabled { background-image: none; background-color: @j_border; color: @j_fg_dim; border-color: transparent; }
+button.suggested-action label { color: @j_accent_fg; }
 button.destructive-action {
+  background-image: none;
   background-color: #c42b1c; border-color: #c42b1c; color: #ffffff;
 }
 
@@ -158,4 +163,9 @@ stacksidebar row:selected:focus, list.sidebar row:selected:focus,
   background-color: @j_hover;
   color: @j_fg;
   box-shadow: inset 3px 0 @j_accent;
+}
+entry selection, label selection, textview text selection,
+entry selection:focus, label selection:focus {
+  background-color: @j_accent;
+  color: @j_accent_fg;
 }

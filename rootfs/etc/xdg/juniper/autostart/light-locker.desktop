@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Screen Locker
+Comment=Locks the screen when idle and shows the login screen to unlock
+Exec=light-locker --lock-after-screensaver=0 --lock-on-suspend --lock-on-lid --no-late-locking
+NoDisplay=true
+OnlyShowIn=XFCE;

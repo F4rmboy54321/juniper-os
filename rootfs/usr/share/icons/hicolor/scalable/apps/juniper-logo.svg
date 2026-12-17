@@ -1,19 +1,14 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
   <defs>
     <radialGradient id="b" cx="0.35" cy="0.3" r="0.8">
-      <stop offset="0" stop-color="#8fd3ff"/>
-      <stop offset="0.55" stop-color="#2b7fe0"/>
-      <stop offset="1" stop-color="#3a3fb8"/>
+      <stop offset="0" stop-color="#8fd3ff"/><stop offset="0.55" stop-color="#2b7fe0"/><stop offset="1" stop-color="#3a3fb8"/>
     </radialGradient>
     <linearGradient id="l" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#5fd39a"/>
-      <stop offset="1" stop-color="#1f9a6a"/>
+      <stop offset="0" stop-color="#5fd39a"/><stop offset="1" stop-color="#1f9a6a"/>
     </linearGradient>
   </defs>
-  <!-- sprig -->
   <path d="M34 4 C40 8 44 14 44 20 C38 18 34 12 34 4 Z" fill="url(#l)"/>
   <path d="M30 6 C25 9 22 14 22 19 C27 17 30 12 30 6 Z" fill="url(#l)" opacity="0.85"/>
-  <!-- berries -->
   <circle cx="21" cy="42" r="15" fill="url(#b)"/>
   <circle cx="43" cy="42" r="15" fill="url(#b)"/>
   <circle cx="32" cy="25" r="13" fill="url(#b)"/>

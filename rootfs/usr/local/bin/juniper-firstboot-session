@@ -1,0 +1,10 @@
+#!/bin/sh
+# X session for the first-boot setup screen (started by juniper-firstboot.service).
+theme=$(sed -n 's/^firstboot_theme *= *//p' /etc/juniper/edition.conf 2>/dev/null)
+export GTK_THEME="${theme:-Juniper-Light}"
+xsetroot -solid "#f3f3f3" 2>/dev/null
+xrdb -merge <<X 2>/dev/null
+Xft.dpi: 96
+Xcursor.theme: Adwaita
+X
+exec /usr/local/bin/juniper-firstboot

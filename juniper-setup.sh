@@ -1,24 +1,30 @@
 #!/bin/bash
 # Juniper OS setup: turns a Debian system into Juniper OS.
 #
-#   sudo ./juniper-setup.sh            Orange Pi (or any Debian computer)
+#   sudo ./juniper-setup.sh            on a device (Orange Pi, PC, laptop)
 #   sudo ./juniper-setup.sh --phone    inside Debian on Android (Termux), used
 #                                      by phone/juniper-phone.sh
+#   sudo ./juniper-setup.sh --image    while building an .iso/.img (no user
+#                                      yet: first boot asks for one)
 # Options:
+#   --edition juniper|orange   Juniper (blue, PCs) or Orange Juniper (orange,
+#                              Orange Pi). Default: orange on an Orange Pi.
 #   --user NAME   the person who will use the desktop (default: auto-detect)
 #   --yes         don't ask questions
 #   --no-apt      skip installing packages (for testing)
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
-PHONE=no; ASSUME_YES=no; DO_APT=yes; TARGET_USER=""
+MODE=device; ASSUME_YES=no; DO_APT=yes; TARGET_USER=""; EDITION=""
 while [ $# -gt 0 ]; do
     case "$1" in
-        --phone) PHONE=yes ;;
+        --phone) MODE=phone ;;
+        --image) MODE=image; ASSUME_YES=yes ;;
+        --edition) EDITION="$2"; shift ;;
         --yes|-y) ASSUME_YES=yes ;;
         --no-apt) DO_APT=no ;;
         --user) TARGET_USER="$2"; shift ;;
-        -h|--help) sed -n '2,13p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
         *) echo "Unknown option: $1"; exit 1 ;;
     esac
     shift
@@ -29,27 +35,43 @@ warn() { printf '\033[1;33m!!\033[0m %s\n' "$*"; }
 
 [ "$(id -u)" -eq 0 ] || { echo "Please run with sudo:  sudo $0 $*"; exit 1; }
 
+# ------------------------------------------------------------- edition ----
+if [ -z "$EDITION" ]; then
+    EDITION=juniper
+    grep -qi "orange pi" /proc/device-tree/model 2>/dev/null && EDITION=orange
+fi
+case "$EDITION" in
+    juniper) ED_NAME="Juniper OS"; ACCENT=blue; WALL=juniper; LOGO=juniper-logo
+             THEME_L=Juniper-Light; THEME_D=Juniper-Dark ;;
+    orange)  ED_NAME="Orange Juniper"; ACCENT=orange; WALL=orange; LOGO=juniper-logo-orange
+             THEME_L=Juniper-Light-Orange; THEME_D=Juniper-Dark-Orange ;;
+    *) echo "Unknown edition '$EDITION' (use juniper or orange)"; exit 1 ;;
+esac
+echo "Edition: $ED_NAME"
+
 # ---------------------------------------------------------------- user ----
-if [ -z "$TARGET_USER" ]; then
-    TARGET_USER="${SUDO_USER:-}"
-    [ "$TARGET_USER" = root ] && TARGET_USER=""
-    [ -n "$TARGET_USER" ] || [ "$PHONE" = yes ] || TARGET_USER="$(getent passwd 1000 | cut -d: -f1 || true)"
-fi
-if [ -z "$TARGET_USER" ]; then
-    if [ "$PHONE" = yes ]; then
-        TARGET_USER=juniper
-        if ! id "$TARGET_USER" >/dev/null 2>&1; then
-            say "Creating user '$TARGET_USER'"
-            useradd -m -s /bin/bash -G sudo "$TARGET_USER" 2>/dev/null || useradd -m -s /bin/bash "$TARGET_USER"
-            passwd -d "$TARGET_USER" >/dev/null
-        fi
-    else
-        echo "Couldn't find your user account. Run again with: --user YOURNAME"; exit 1
+if [ "$MODE" != image ]; then
+    if [ -z "$TARGET_USER" ]; then
+        TARGET_USER="${SUDO_USER:-}"
+        [ "$TARGET_USER" = root ] && TARGET_USER=""
+        [ -n "$TARGET_USER" ] || [ "$MODE" = phone ] || TARGET_USER="$(getent passwd 1000 | cut -d: -f1 || true)"
     fi
+    if [ -z "$TARGET_USER" ]; then
+        if [ "$MODE" = phone ]; then
+            TARGET_USER=juniper
+            if ! id "$TARGET_USER" >/dev/null 2>&1; then
+                say "Creating user '$TARGET_USER'"
+                useradd -m -s /bin/bash -G sudo "$TARGET_USER" 2>/dev/null || useradd -m -s /bin/bash "$TARGET_USER"
+                passwd -d "$TARGET_USER" >/dev/null
+            fi
+        else
+            echo "Couldn't find your user account. Run again with: --user YOURNAME"; exit 1
+        fi
+    fi
+    getent passwd "$TARGET_USER" >/dev/null || { echo "There is no user called '$TARGET_USER'."; exit 1; }
+    TARGET_HOME="$(getent passwd "$TARGET_USER" | cut -d: -f6)"
+    echo "Setting up $ED_NAME for user: $TARGET_USER ($TARGET_HOME)"
 fi
-getent passwd "$TARGET_USER" >/dev/null || { echo "There is no user called '$TARGET_USER'."; exit 1; }
-TARGET_HOME="$(getent passwd "$TARGET_USER" | cut -d: -f6)"
-echo "Setting up Juniper OS for user: $TARGET_USER ($TARGET_HOME)"
 
 # ------------------------------------------------------------ packages ----
 pkgs_core=(
@@ -57,15 +79,16 @@ pkgs_core=(
     thunar thunar-volman gvfs tumbler xfce4-terminal xfce4-appfinder
     xfce4-whiskermenu-plugin xfce4-pulseaudio-plugin xfce4-notifyd
     xfce4-screenshooter xfce4-taskmanager mousepad ristretto xarchiver
-    dbus-x11 x11-xserver-utils xdotool libnotify-bin
+    dbus-x11 x11-xserver-utils x11-utils xdotool libnotify-bin
     papirus-icon-theme fonts-inter fonts-noto-color-emoji fonts-dejavu-core
-    python3 python3-gi gir1.2-gtk-3.0 librsvg2-common pavucontrol
+    python3 python3-gi gir1.2-gtk-3.0 librsvg2-common librsvg2-bin pavucontrol
     gtk2-engines-pixbuf dialog
 )
 pkgs_device=(
     xserver-xorg-core xserver-xorg-input-libinput xinit polkitd policykit-1
-    lightdm lightdm-gtk-greeter xfce4-screensaver network-manager-gnome
-    blueman pipewire-pulse wireplumber python3-libgpiod gpiod
+    lightdm slick-greeter lightdm-gtk-greeter light-locker
+    network-manager-gnome blueman pipewire-pulse wireplumber
+    python3-libgpiod gpiod
 )
 
 available() { apt-cache show "$1" >/dev/null 2>&1; }
@@ -77,7 +100,7 @@ if [ "$DO_APT" = yes ]; then
     dpkg --configure -a || true
     apt-get update
     want=("${pkgs_core[@]}")
-    [ "$PHONE" = no ] && want+=("${pkgs_device[@]}")
+    [ "$MODE" = phone ] || want+=("${pkgs_device[@]}")
     for b in firefox-esr chromium firefox; do
         if available "$b"; then want+=("$b"); break; fi
     done
@@ -90,7 +113,8 @@ fi
 
 # The button needs the newer (v2) GPIO library. Debian 13 has it; on older
 # Debian, build it from PyPI instead.
-if [ "$PHONE" = no ] && ! python3 -c "import gpiod; gpiod.request_lines" 2>/dev/null; then
+if [ "$MODE" != phone ] && [ "$EDITION" = orange ] \
+        && ! python3 -c "import gpiod; gpiod.request_lines" 2>/dev/null; then
     say "Installing the newer GPIO library for the front button"
     apt-get install -y --no-install-recommends python3-pip python3-dev gcc
     pip3 install --break-system-packages "gpiod>=2" || pip3 install "gpiod>=2" \
@@ -102,26 +126,24 @@ say "Installing Juniper files"
 cp -r --no-preserve=ownership "$HERE/rootfs/." /
 chmod 755 /usr/local/bin/juniper-*
 
-say "Building the Juniper-Light and Juniper-Dark themes"
-for mode in light dark; do
-    name="Juniper-${mode^}"
-    dir="/usr/share/themes/$name"
-    rm -rf "$dir"
-    mkdir -p "$dir/gtk-3.0"
-    cat "$HERE/theme/gtk-3.0/$mode.css" "$HERE/theme/gtk-3.0/common.css" > "$dir/gtk-3.0/gtk.css"
-    python3 "$HERE/theme/make-xfwm4-theme.py" "$dir/xfwm4" "$mode"
-    cat > "$dir/index.theme" <<EOF
-[Desktop Entry]
-Type=X-GNOME-Metatheme
-Name=$name
-Comment=Juniper OS $mode theme
-
-[X-GNOME-Metatheme]
-GtkTheme=$name
-MetacityTheme=$name
-IconTheme=Papirus
+cat > /etc/juniper/edition.conf <<EOF
+[edition]
+id = $EDITION
+name = $ED_NAME
+accent = $ACCENT
+wallpaper = $WALL
+logo = $LOGO
+firstboot_theme = $THEME_L
 EOF
-done
+
+# Start button = this edition's logo
+cp "/usr/share/icons/hicolor/scalable/apps/$LOGO.svg" /usr/share/icons/hicolor/scalable/apps/juniper-start.svg
+# Default theme for new desktops
+sed -i "s|name=\"ThemeName\" type=\"string\" value=\"[^\"]*\"|name=\"ThemeName\" type=\"string\" value=\"$THEME_L\"|" \
+    /etc/xdg/juniper/xfce4/xfconf/xfce-perchannel-xml/xsettings.xml
+
+say "Building the Juniper themes"
+bash "$HERE/theme/build-themes.sh" /usr/share/themes
 command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -f /usr/share/icons/hicolor || true
 
 # The browser pin opens whatever browser is installed
@@ -135,69 +157,113 @@ if ! command -v x-www-browser >/dev/null; then
     done
 fi
 
-# ------------------------------------------------------- device-only bits ----
-if [ "$PHONE" = no ]; then
-    say "Setting up the front button and login screen"
+# Taskbar pins for every new account
+mkdir -p /etc/skel/.config/xfce4/panel
+cp -r /etc/xdg/juniper/xfce4/panel/launcher-* /etc/skel/.config/xfce4/panel/
+
+# ---------------------------------------- login screen, lock, first boot ----
+if [ "$MODE" != phone ]; then
+    say "Setting up the login screen, screen lock and front button"
     groupadd -f gpio
-    usermod -aG gpio "$TARGET_USER"
-    udevadm control --reload 2>/dev/null || true
-    udevadm trigger --subsystem-match=gpio 2>/dev/null || true
+    [ -n "$TARGET_USER" ] && usermod -aG gpio "$TARGET_USER"
+    if [ "$MODE" = device ]; then
+        udevadm control --reload 2>/dev/null || true
+        udevadm trigger --subsystem-match=gpio 2>/dev/null || true
+    fi
+
+    # Pictures for the login screen
+    BG=/usr/share/backgrounds/juniper
+    if command -v rsvg-convert >/dev/null; then
+        rsvg-convert -w 1920 -h 1080 "$BG/$WALL-dark.svg" -o "$BG/login.png"
+        rsvg-convert -w 96 -h 96 "/usr/share/icons/hicolor/scalable/apps/$LOGO.svg" -o "$BG/login-logo.png"
+    fi
 
     if [ -d /etc/lightdm ]; then
-        mkdir -p /etc/lightdm/lightdm-gtk-greeter.conf.d /etc/lightdm/lightdm.conf.d
-        cat > /etc/lightdm/lightdm-gtk-greeter.conf.d/50-juniper.conf <<'EOF'
-[greeter]
-theme-name = Juniper-Dark
+        mkdir -p /etc/lightdm/lightdm.conf.d /etc/lightdm/lightdm-gtk-greeter.conf.d
+        greeter=lightdm-gtk-greeter
+        [ -e /usr/share/xgreeters/slick-greeter.desktop ] && greeter=slick-greeter
+        # Show your name and a password box (no automatic login)
+        for f in /etc/lightdm/lightdm.conf.d/*autologin*.conf; do
+            [ -e "$f" ] && mv "$f" "$f.disabled-by-juniper"
+        done
+        cat > /etc/lightdm/lightdm.conf.d/50-juniper.conf <<EOF
+[Seat:*]
+user-session = xfce
+greeter-session = $greeter
+greeter-hide-users = false
+EOF
+        cat > /etc/lightdm/slick-greeter.conf <<EOF
+[Greeter]
+background = $BG/login.png
+background-color = #101010
+draw-user-backgrounds = false
+draw-grid = false
+theme-name = $THEME_D
 icon-theme-name = Papirus-Dark
 font-name = Inter 11
-background = /usr/share/backgrounds/juniper/juniper-dark.svg
+logo = $BG/login-logo.png
+show-hostname = false
+show-power = true
+show-a11y = true
+show-keyboard = false
+show-clock = true
+clock-format = %-I:%M %p
+EOF
+        cat > /etc/lightdm/lightdm-gtk-greeter.conf.d/50-juniper.conf <<EOF
+[greeter]
+theme-name = $THEME_D
+icon-theme-name = Papirus-Dark
+font-name = Inter 11
+background = $BG/login.png
 user-background = false
-position = 50%,center 50%,center
 indicators = ~spacer;~clock;~spacer;~session;~a11y;~power
 clock-format = %-I:%M %p   %A, %B %-d
 EOF
-        cat > /etc/lightdm/lightdm.conf.d/50-juniper.conf <<'EOF'
-[Seat:*]
-user-session = xfce
-greeter-session = lightdm-gtk-greeter
-EOF
+    fi
+
+    # First boot: ask for name, username and password (images only)
+    if [ "$MODE" = image ]; then
+        touch /etc/juniper/firstboot
+        systemctl enable juniper-firstboot.service 2>/dev/null \
+            || ln -sf /etc/systemd/system/juniper-firstboot.service \
+                      /etc/systemd/system/graphical.target.wants/juniper-firstboot.service
     fi
 fi
 
 # ------------------------------------------- the user's existing desktop ----
-# Old XFCE settings would hide Juniper's defaults, so move them aside.
-XML="$TARGET_HOME/.config/xfce4/xfconf/xfce-perchannel-xml"
-old=()
-for f in xfce4-panel xsettings xfwm4 xfce4-desktop xfce4-keyboard-shortcuts xfce4-notifyd; do
-    [ -f "$XML/$f.xml" ] && old+=("$XML/$f.xml")
-done
-[ -d "$TARGET_HOME/.config/xfce4/panel" ] && old+=("$TARGET_HOME/.config/xfce4/panel")
-if [ ${#old[@]} -gt 0 ]; then
-    backup="$TARGET_HOME/.config/juniper-backup-$(date +%Y%m%d-%H%M%S)"
-    if [ "$ASSUME_YES" = no ]; then
-        echo
-        echo "Your current desktop settings (taskbar, theme, wallpaper, shortcuts)"
-        echo "will be replaced by Juniper's. A backup goes to: $backup"
-        read -r -p "Continue? [Y/n] " ans
-        case "$ans" in [nN]*) echo "Stopped. Nothing else was changed."; exit 1 ;; esac
+if [ -n "$TARGET_USER" ]; then
+    # Old XFCE settings would hide Juniper's defaults, so move them aside.
+    XML="$TARGET_HOME/.config/xfce4/xfconf/xfce-perchannel-xml"
+    old=()
+    for f in xfce4-panel xsettings xfwm4 xfce4-desktop xfce4-keyboard-shortcuts xfce4-notifyd; do
+        [ -f "$XML/$f.xml" ] && old+=("$XML/$f.xml")
+    done
+    [ -d "$TARGET_HOME/.config/xfce4/panel" ] && old+=("$TARGET_HOME/.config/xfce4/panel")
+    if [ ${#old[@]} -gt 0 ]; then
+        backup="$TARGET_HOME/.config/juniper-backup-$(date +%Y%m%d-%H%M%S)"
+        if [ "$ASSUME_YES" = no ]; then
+            echo
+            echo "Your current desktop settings (taskbar, theme, wallpaper, shortcuts)"
+            echo "will be replaced by Juniper's. A backup goes to: $backup"
+            read -r -p "Continue? [Y/n] " ans
+            case "$ans" in [nN]*) echo "Stopped. Nothing else was changed."; exit 1 ;; esac
+        fi
+        mkdir -p "$backup"
+        mv "${old[@]}" "$backup/"
+        chown -R "$TARGET_USER:" "$backup"
     fi
-    mkdir -p "$backup"
-    mv "${old[@]}" "$backup/"
-    chown -R "$TARGET_USER:" "$backup"
+    rm -f "$TARGET_HOME/.config/juniper/.first-login-done" "$TARGET_HOME/.config/juniper/appearance.conf"
+    mkdir -p "$TARGET_HOME/.config/xfce4/panel"
+    cp -r /etc/xdg/juniper/xfce4/panel/launcher-* "$TARGET_HOME/.config/xfce4/panel/"
+    chown -R "$TARGET_USER:" "$TARGET_HOME/.config"
 fi
-rm -f "$TARGET_HOME/.config/juniper/.first-login-done"
 
-# Taskbar pins: the panel only reads these from the user's own folder.
-for home in /etc/skel "$TARGET_HOME"; do
-    mkdir -p "$home/.config/xfce4/panel"
-    cp -r /etc/xdg/juniper/xfce4/panel/launcher-* "$home/.config/xfce4/panel/"
-done
-chown -R "$TARGET_USER:" "$TARGET_HOME/.config"
-
-say "Juniper OS is installed!"
-if [ "$PHONE" = yes ]; then
-    echo "Start it from Termux with:  juniper"
-else
-    echo "Restart to start using it:  sudo reboot"
-    echo "Then set up the front button:  sudo juniper-button-finder"
-fi
+say "$ED_NAME is installed!"
+case "$MODE" in
+    phone)  echo "Start it from Termux with:  juniper" ;;
+    image)  echo "Image is ready; first boot will ask for a name and password." ;;
+    device) echo "Restart to start using it:  sudo reboot"
+            echo "You'll sign in with your account's password on the new login screen."
+            [ "$EDITION" = orange ] && echo "Then set up the front button:  sudo juniper-button-finder"
+            ;;
+esac
