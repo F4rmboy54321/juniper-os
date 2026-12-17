@@ -169,7 +169,7 @@ cp -r /etc/xdg/juniper/xfce4/panel/launcher-* /etc/skel/.config/xfce4/panel/
 # ---------------------------------------- login screen, lock, first boot ----
 if [ "$MODE" != phone ]; then
     say "Setting up the login screen, screen lock and front button"
-    groupadd -f gpio
+    groupadd -f -r gpio          # system group, so it never takes the first user's GID 1000
     [ -n "$TARGET_USER" ] && usermod -aG gpio "$TARGET_USER"
     if [ "$MODE" = device ]; then
         udevadm control --reload 2>/dev/null || true

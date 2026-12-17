@@ -42,7 +42,7 @@ if [ -n "$EXTRA_CA" ]; then
 fi
 mmdebstrap --mode=root --variant=important --keyring="$KEYRING" "${ca_opts[@]}" \
     --components="main contrib non-free-firmware" \
-    --include="linux-image-amd64,live-boot,live-config,live-config-systemd,systemd-sysv,sudo,locales,console-setup,keyboard-configuration,network-manager,ca-certificates,rsync" \
+    --include="linux-image-amd64,live-boot,live-config,live-config-systemd,user-setup,systemd-sysv,sudo,locales,console-setup,keyboard-configuration,network-manager,ca-certificates,rsync" \
     --customize-hook='mkdir -p "$1/tmp/juniper-os"' \
     --customize-hook="copy-in $REPO/juniper-setup.sh $REPO/rootfs $REPO/theme $REPO/iso /tmp/juniper-os/" \
     --customize-hook='chroot "$1" bash /tmp/juniper-os/iso/chroot-pc.sh' \
@@ -53,8 +53,9 @@ mmdebstrap --mode=root --variant=important --keyring="$KEYRING" "${ca_opts[@]}" 
 say "Packing the system (this takes a while)"
 cp "$(ls -1 "$ROOT"/boot/vmlinuz-* | sort -V | tail -1)" "$ISO/live/vmlinuz"
 cp "$(ls -1 "$ROOT"/boot/initrd.img-* | sort -V | tail -1)" "$ISO/live/initrd.img"
+# keep the empty proc/sys/dev/run/tmp folders: Linux needs them to start
 mksquashfs "$ROOT" "$ISO/live/filesystem.squashfs" -noappend -comp xz -b 1M \
-    -e proc -e sys -e dev -e run -e tmp
+    -wildcards -e 'proc/*' 'sys/*' 'dev/*' 'run/*' 'tmp/*' 'var/tmp/*' 
 du -sh "$ISO/live/filesystem.squashfs"
 
 # ------------------------------------------------------------------ 3 ------
