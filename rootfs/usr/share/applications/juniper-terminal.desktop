@@ -1,7 +1,15 @@
 [Desktop Entry]
 Type=Application
 Name=Terminal
+Name[es]=Terminal
+Name[fr]=Terminal
+Name[de]=Terminal
+Name[pt]=Terminal
 Comment=Run commands
+Comment[es]=Ejecuta órdenes
+Comment[fr]=Exécuter des commandes
+Comment[de]=Befehle ausführen
+Comment[pt]=Execute comandos
 Exec=xfce4-terminal
 Icon=utilities-terminal
 NoDisplay=true

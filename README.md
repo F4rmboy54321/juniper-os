@@ -32,8 +32,13 @@ A lightweight, Windows 11-style desktop built on Debian 13, in two editions:
   power button), **Apps** (Windows programs, recommended apps, default and
   startup apps, and an Updates tab to check and update every app), Language & region (language, formats, time zone, clock,
   keyboard), **Updates & drivers** (check now, last checked, automatic checks every day,
-  week, month or your own schedule; a Drivers tab for Wi-Fi, Ethernet,
-  Bluetooth, graphics and sound), About
+  week, month or your own schedule; **update from a Juniper .iso file or USB
+  stick** without wiping anything; a Drivers tab for Wi-Fi, Ethernet,
+  Bluetooth, graphics and sound), About. Many pages end with "Related settings"
+  links that jump straight to the setting you were probably looking for
+- **Languages**: Juniper's own Settings, Start menu, taskbar pop-ups and setup are
+  translated into **Spanish, French, German and Portuguese**; changing the
+  language also gets language packs for Firefox, LibreOffice and spell checking
 - Light and dark mode, accent colors (blue, orange, green, purple)
 - **First-boot setup**: mouse and touchpad, optional Wi-Fi, time zone, your name,
   username, password, device name, Windows programs (add now or later) and
@@ -47,7 +52,7 @@ A lightweight, Windows 11-style desktop built on Debian 13, in two editions:
   you choose
 - Windows-style shortcuts: Win = Start, Win+E = Files, Win+D = desktop,
   Win+L = lock, Win+I = Settings, Win+A = quick settings, Win+Shift+S = screenshot,
-  Ctrl+Shift+Esc = Task Manager, volume keys
+  Ctrl+Shift+Esc = Task Manager, volume keys (one small pop-up, like brightness)
 
 ## Juniper for PCs: the .iso
 
@@ -125,9 +130,10 @@ Turn the phone sideways (landscape) for the best view.
 - **0.3**: new taskbar, quick settings, new Start menu with search tabs,
   Connections, Display, Cursor controls and Language & region settings, text
   size, Wi-Fi in first-boot setup, Windows programs, Secure Boot, laptop battery
-- **0.4** (now, 0.4.5): Settings Home page and top search bar, Power & battery, Apps and
+- **0.4** (now, 0.4.6): Settings Home page and top search bar, Power & battery, Apps and
   Updates pages, battery percentage on the taskbar, scroll direction choice,
   Windows programs added only when wanted, mouse/touchpad and extra apps in
-  first-boot setup
+  first-boot setup, Drivers tab, app updates, update from an .iso or USB stick,
+  translations, a single volume pop-up
 - **Next**: polish the PC edition, then bring Orange Juniper up to date and make a
   ready-to-flash image for the Zero 3W

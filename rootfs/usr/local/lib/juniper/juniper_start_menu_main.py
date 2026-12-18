@@ -21,6 +21,9 @@ gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, Gio, GLib, Gtk, Pango  # noqa: E402
 
 import juniper_settings_index as settings_index  # noqa: E402
+import juniper_i18n  # noqa: E402
+
+juniper_i18n.install(Gtk)                  # show Juniper's text in the chosen language
 
 HOME = os.path.expanduser("~")
 RUN = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/juniper-{os.getuid()}"
@@ -494,7 +497,8 @@ class StartMenu(Gtk.Window):
     def search_settings(self, q):
         scored = []
         for item in settings_index.all_settings():
-            s = max(score_text(q, item[0], 95, 80, 55), score_text(q, item[2], 0, 65, 40))
+            s = max(score_text(q, item[0], 95, 80, 55), score_text(q, juniper_i18n.tr(item[0]), 95, 80, 55),
+                    score_text(q, item[2], 0, 65, 40))
             if s:
                 scored.append((s, item))
         scored.sort(key=lambda t: -t[0])

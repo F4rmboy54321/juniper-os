@@ -41,6 +41,7 @@ SETTINGS = [
     ("Lid", "power", "lid close laptop", "computer-laptop"),
     ("Check for updates", "updates", "update updates upgrade new version check install security", "system-software-update"),
     ("Drivers", "drivers", "drivers driver firmware graphics card gpu nvidia amd intel wifi bluetooth sound hardware update", "computer"),
+    ("Update from an .iso or USB stick", "updates", "update iso file usb stick offline upgrade reinstall repair", "media-removable"),
     ("Automatic updates", "updates", "automatic updates how often schedule frequency", "system-software-update"),
     ("Windows programs", "apps", "windows programs exe msi wine run windows apps", "application-x-ms-dos-executable"),
     ("Recommended apps", ["juniper-extra-apps"], "recommended apps install get more steam chromium heroic games vlc libreoffice discord spotify", "system-software-install"),

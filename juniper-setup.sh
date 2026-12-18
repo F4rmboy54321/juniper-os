@@ -117,6 +117,12 @@ available() {
     [[ "$info" == *"Candidate: "* && "$info" != *"Candidate: (none)"* ]]
 }
 
+if [ "$DO_APT" = yes ] && [ "$MODE" = update ] && ! apt-get update; then
+    # updating from an .iso or USB stick without internet: update Juniper's own
+    # files now; new Debian packages come with the next online update
+    warn "No internet connection: skipping new packages this time."
+    DO_APT=no
+fi
 if [ "$DO_APT" = yes ]; then
     say "Installing the desktop (this can take a while)"
     export DEBIAN_FRONTEND=noninteractive

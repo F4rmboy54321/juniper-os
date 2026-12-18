@@ -21,6 +21,8 @@ import gi
 gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
+import juniper_i18n  # noqa: E402
+juniper_i18n.install(Gtk)               # show text in the chosen language
 
 TEST = "--test" in sys.argv
 FLAG = "/etc/juniper/firstboot"

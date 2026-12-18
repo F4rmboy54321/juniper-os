@@ -1,5 +1,11 @@
 #!/bin/sh
 # Volume keys: juniper-volume up | down | mute | mic-mute
+# Shows ONE small pop-up that updates in place while you hold the key (like
+# brightness), instead of a new notification for every step.
+RUN="${XDG_RUNTIME_DIR:-/tmp}"
+IDFILE="$RUN/juniper-volume.id"
+exec 9>"$RUN/juniper-volume.lock"
+flock -w 2 9 2>/dev/null
 case "$1" in
     up)       pactl set-sink-mute @DEFAULT_SINK@ 0; pactl set-sink-volume @DEFAULT_SINK@ +5% ;;
     down)     pactl set-sink-volume @DEFAULT_SINK@ -5% ;;
@@ -10,13 +16,36 @@ esac
 vol=$(pactl get-sink-volume @DEFAULT_SINK@ | grep -o '[0-9]*%' | head -1 | tr -d %)
 [ "${vol:-0}" -gt 100 ] && pactl set-sink-volume @DEFAULT_SINK@ 100% && vol=100
 xfce4-panel --plugin-event=genmon-10:refresh:bool:true 2>/dev/null &
-mute=$(pactl get-sink-mute @DEFAULT_SINK@ | awk '{print $2}')
+
+# words in the chosen language
+lang="${LANGUAGE:-${LC_ALL:-${LC_MESSAGES:-$LANG}}}"
+[ -z "$lang" ] && lang=$(sed -n 's/^LANG=//p' /etc/default/locale 2>/dev/null | tr -d '"')
+case "$lang" in
+    es*) T_VOL="Volumen"; T_MUTED="Silenciado"; T_MIC_OFF="Micrófono desactivado"; T_MIC_ON="Micrófono activado" ;;
+    fr*) T_VOL="Volume"; T_MUTED="Muet"; T_MIC_OFF="Micro désactivé"; T_MIC_ON="Micro activé" ;;
+    de*) T_VOL="Lautstärke"; T_MUTED="Stumm"; T_MIC_OFF="Mikrofon aus"; T_MIC_ON="Mikrofon an" ;;
+    pt*) T_VOL="Volume"; T_MUTED="Mudo"; T_MIC_OFF="Microfone desligado"; T_MIC_ON="Microfone ligado" ;;
+    *)   T_VOL="Volume"; T_MUTED="Muted"; T_MIC_OFF="Microphone off"; T_MIC_ON="Microphone on" ;;
+esac
+
+# show (or update) the one pop-up
+popup() {
+    old=$(cat "$IDFILE" 2>/dev/null)
+    new=$(notify-send -a Volume -t 1500 -e -p ${old:+-r "$old"} \
+          -h string:x-canonical-private-synchronous:volume "$@" 2>/dev/null) && echo "$new" > "$IDFILE"
+}
 if [ "$1" = mic-mute ]; then
-    m=$(pactl get-source-mute @DEFAULT_SOURCE@ | awk '{print $2}')
-    [ "$m" = yes ] && t="Microphone off" || t="Microphone on"
-    notify-send -a Volume -t 1200 -h string:x-canonical-private-synchronous:volume -i audio-input-microphone-symbolic "$t"
-elif [ "$mute" = yes ]; then
-    notify-send -a Volume -t 1200 -h string:x-canonical-private-synchronous:volume -h int:value:0 -i audio-volume-muted-symbolic "Muted"
+    if [ "$(pactl get-source-mute @DEFAULT_SOURCE@ | awk '{print $2}')" = yes ]; then
+        popup -i microphone-sensitivity-muted-symbolic "$T_MIC_OFF"
+    else
+        popup -i audio-input-microphone-symbolic "$T_MIC_ON"
+    fi
+elif [ "$(pactl get-sink-mute @DEFAULT_SINK@ | awk '{print $2}')" = yes ]; then
+    popup -i audio-volume-muted-symbolic -h int:value:0 "$T_MUTED"
 else
-    notify-send -a Volume -t 1200 -h string:x-canonical-private-synchronous:volume -h int:value:"$vol" -i audio-volume-high-symbolic "Volume $vol%"
+    if [ "${vol:-0}" -eq 0 ]; then icon=audio-volume-muted-symbolic
+    elif [ "$vol" -lt 34 ]; then icon=audio-volume-low-symbolic
+    elif [ "$vol" -lt 67 ]; then icon=audio-volume-medium-symbolic
+    else icon=audio-volume-high-symbolic; fi
+    popup -i "$icon" -h int:value:"$vol" "$T_VOL $vol%"
 fi

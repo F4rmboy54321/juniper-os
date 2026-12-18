@@ -1,7 +1,15 @@
 [Desktop Entry]
 Type=Application
 Name=Files
+Name[es]=Archivos
+Name[fr]=Fichiers
+Name[de]=Dateien
+Name[pt]=Arquivos
 Comment=Browse your files
+Comment[es]=Explora tus archivos
+Comment[fr]=Parcourir vos fichiers
+Comment[de]=Ihre Dateien durchsuchen
+Comment[pt]=Navegue pelos seus arquivos
 Exec=thunar
 Icon=system-file-manager
 NoDisplay=true

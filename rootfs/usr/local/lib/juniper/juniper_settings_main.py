@@ -508,6 +508,8 @@ def run_gui(argv):
     import gi
     gi.require_version("Gtk", "3.0")
     from gi.repository import Gio, GLib, Gtk, Pango
+    import juniper_i18n
+    juniper_i18n.install(Gtk)              # show Juniper's text in the chosen language
     import juniper_ui as ui
     import juniper_settings_index as settings_index
     import juniper_input as inp
@@ -613,6 +615,28 @@ def run_gui(argv):
         b.connect("clicked", lambda *_: subprocess.Popen(cmd, start_new_session=True))
         return b
 
+    def looking_for(items):
+        """'Looking for ...?' links at the bottom of a page: [(text, page key or command)]."""
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        box.set_margin_top(18)
+        box.pack_start(label("Related settings", "j-section-title"), False, False, 4)
+        for text, target in items:
+            b = Gtk.Button()
+            b.set_relief(Gtk.ReliefStyle.NONE)
+            b.set_halign(Gtk.Align.START)
+            b.get_style_context().add_class("j-link")
+            b.is_link = True
+            hb = Gtk.Box(spacing=6)
+            hb.pack_start(Gtk.Label(label=text), False, False, 0)
+            hb.pack_start(Gtk.Label(label="\u203a"), False, False, 0)
+            b.add(hb)
+            if isinstance(target, str):
+                b.connect("clicked", lambda *_a, t=target: app_ref["app"].show_page(t))
+            else:
+                b.connect("clicked", lambda *_a, t=target: subprocess.Popen(t, start_new_session=True))
+            box.pack_start(b, False, False, 0)
+        return box
+
     def open_page_button(key, text="Open"):
         b = Gtk.Button(label=text)
         b.is_link = True
@@ -656,6 +680,9 @@ def run_gui(argv):
 
         sw.connect("map", refresh)
         sw.refresh = refresh
+        vb.pack_start(looking_for([("Looking for Wi-Fi or Bluetooth drivers?", "drivers"),
+                                   ("Looking for a VPN or a fixed IP address?", ["nm-connection-editor"])]),
+                      False, False, 0)
         return sw
 
     # ------------------------------------------------------------ display
@@ -809,6 +836,9 @@ def run_gui(argv):
             GLib.idle_add(rebuild)
 
         sw.connect("map", rebuild)
+        vb.pack_start(looking_for([("Looking for text size?", "personalization"),
+                                   ("Looking for when the screen turns off?", "power"),
+                                   ("Looking for graphics drivers?", "drivers")]), False, False, 0)
         return sw
 
     # ---------------------------------------------------- personalization
@@ -875,6 +905,9 @@ def run_gui(argv):
         vb.pack_start(card("Lock screen", "Lock the screen when the device hasn't been used for a while",
                            combo(LOCK_CHOICES, lock_minutes(), apply_lock), "system-lock-screen"),
                       False, False, 0)
+        vb.pack_start(looking_for([("Looking for screen resolution or scale?", "display"),
+                                   ("Looking for when the screen turns off or sleeps?", "power"),
+                                   ("Looking for the cursor size?", "cursor")]), False, False, 0)
         return sw
 
     # ----------------------------------------------------- cursor controls
@@ -943,6 +976,8 @@ def run_gui(argv):
             return False
 
         sw.connect("map", rebuild)
+        vb.pack_start(looking_for([("Looking for the keyboard layout?", "language"),
+                                   ("Looking for text size?", "personalization")]), False, False, 0)
         return sw
 
     # ------------------------------------------------------------------ home
@@ -1150,6 +1185,8 @@ def run_gui(argv):
                 timer["id"] = GLib.timeout_add_seconds(30, tick)
 
         sw.connect("map", on_map)
+        vb.pack_start(looking_for([("Looking for brightness or night light?", "display"),
+                                   ("Looking for the lock screen?", "personalization")]), False, False, 0)
         return sw
 
     # ------------------------------------------------------------------ apps
@@ -1203,6 +1240,9 @@ def run_gui(argv):
                                     "preferences-desktop-default-applications"), False, False, 0)
             content.pack_start(card("Startup apps", "Apps that start by themselves when you sign in",
                                     link_button("Open", ["xfce4-session-settings"]), "system-run"),
+                               False, False, 0)
+            content.pack_start(looking_for([("Looking for app updates?", "app-updates"),
+                                            ("Looking for more apps to install?", ["juniper-extra-apps"])]),
                                False, False, 0)
             content.show_all()
             return False
@@ -1405,6 +1445,10 @@ def run_gui(argv):
                 load()
 
         box.connect("map", on_map)
+        box.pack_start(looking_for([("Looking for Juniper and system updates?", "updates"),
+                                    ("Looking for driver updates?", "drivers"),
+                                    ("Looking for more apps to install?", ["juniper-extra-apps"])]),
+                       False, False, 0)
         return box
 
     # --------------------------------------------------------------- drivers
@@ -1621,6 +1665,10 @@ def run_gui(argv):
                 refresh()
 
         box.connect("map", on_map)
+        box.pack_start(looking_for([("Looking for Juniper and system updates?", "updates"),
+                                    ("Looking for app updates?", "app-updates"),
+                                    ("Looking for Wi-Fi and Bluetooth settings?", "connections")]),
+                       False, False, 0)
         return box
 
     # --------------------------------------------------------------- updates
@@ -1835,9 +1883,138 @@ def run_gui(argv):
             version = open(VERSION_FILE).read().strip()
         except OSError:
             version = "?"
+        # update from an .iso file or a Juniper USB stick (keeps everything)
+        content.pack_start(heading("Update from a file or USB stick"), False, False, 0)
+        media_box = Gtk.Box(spacing=8)
+        iso_btn = Gtk.Button(label="Choose .iso file\u2026")
+        usb_btn = Gtk.Button(label="Use USB stick")
+        media_box.pack_start(iso_btn, False, False, 0)
+        media_box.pack_start(usb_btn, False, False, 0)
+        content.pack_start(card("Update with a Juniper .iso or USB stick",
+                                "Use a newer Juniper .iso file, or a Juniper USB stick, to update this "
+                                "device. Your files, apps and settings stay.",
+                                media_box, "media-removable"), False, False, 0)
+
+        def juniper_usb():
+            """Path of a plugged-in Juniper USB stick (or its mount point), or None."""
+            import json as _json
+            out = run(["lsblk", "-J", "-o", "PATH,LABEL,FSTYPE,MOUNTPOINT"])[1]
+            try:
+                devs = _json.loads(out).get("blockdevices", [])
+            except ValueError:
+                return None
+            stack_ = list(devs)
+            while stack_:
+                d = stack_.pop(0)
+                stack_ += d.get("children", []) or []
+                if (d.get("label") or "") == "JUNIPER_OS" and (d.get("fstype") or "") == "iso9660":
+                    live = is_live() and d.get("mountpoint") in ("/run/live/medium", "/lib/live/mount/medium")
+                    if not live:
+                        return d.get("mountpoint") or d.get("path")
+            return None
+
+        def to_top():
+            """Scroll up to the status box, where progress and results show."""
+            w = title
+            while w is not None and not isinstance(w, Gtk.ScrolledWindow):
+                w = w.get_parent()
+            if w is not None:
+                w.get_vadjustment().set_value(0)
+
+        def update_from(src):
+            info = {}
+            to_top()
+            busy(True, "Reading the Juniper update\u2026")
+            sub.set_text("Waiting for your password\u2026")
+
+            def checked(code):
+                busy(False)
+                if code == 4 or info.get("result") == "not-juniper":
+                    show_status()
+                    sub.set_text("That isn't a Juniper .iso or USB stick that can update this device "
+                                 "(it needs Juniper 0.4.6 or newer).")
+                    return
+                if code != 0 or "version" not in info:
+                    show_status()
+                    sub.set_text(apps.permission_problem(code) or "Couldn't read that file or USB stick.")
+                    return
+                new = info["version"]
+                cur = upd.installed_version()
+                if upd.is_newer(cur, new):
+                    show_status()
+                    sub.set_text(f"That's Juniper {new}, which is older than the {cur} you have. "
+                                 "Juniper can't go back to an older version.")
+                    return
+                same = not upd.is_newer(new, cur)
+                dlg = Gtk.MessageDialog(transient_for=win, modal=True, message_type=Gtk.MessageType.QUESTION,
+                                        text=(f"Reinstall Juniper {new}?" if same else f"Update to Juniper {new}?"))
+                dlg.format_secondary_text(
+                    ("This is the version you already have. Reinstalling it can repair Juniper. " if same else "")
+                    + "Your files, apps and settings stay. It takes a few minutes, then you restart.")
+                dlg.add_buttons("Cancel", Gtk.ResponseType.CANCEL,
+                                "Reinstall" if same else "Update", Gtk.ResponseType.OK)
+                dlg.set_default_response(Gtk.ResponseType.OK)
+                ok = dlg.get_widget_for_response(Gtk.ResponseType.OK)
+                if ok is not None:
+                    ok.get_style_context().add_class("suggested-action")
+                    ok.grab_focus()
+                resp = dlg.run()
+                dlg.destroy()
+                if resp != Gtk.ResponseType.OK:
+                    show_status()
+                    return
+                busy(True, f"Installing Juniper {new}\u2026")
+                sub.set_text("This can take a few minutes. Please keep the device on.")
+
+                def done(code2):
+                    busy(False)
+                    show_status()
+                    to_top()
+                    if code2 == 0:
+                        title.set_text("Restart to finish updating")
+                        sub.set_text(f"Juniper {new} is installed.")
+                        if getattr(version_card, "subtitle", None):
+                            version_card.subtitle.set_text(f"{edition()['name']} {new}")
+                        for w in (check_btn, install_btn, juniper_btn):
+                            w.hide()
+                        restart_btn.show()
+                    else:
+                        sub.set_text(apps.permission_problem(code2) or
+                                     "The update didn't finish. Try again, or use another .iso or USB stick.")
+
+                ui.background(lambda: apps.run_admin(["update-from", src], progress), done)
+
+            ui.background(lambda: apps.run_admin(["update-from", src, "--check"], progress, info=info), checked)
+
+        def choose_iso(*_):
+            fc = Gtk.FileChooserDialog(title="Choose a Juniper .iso file", parent=win,
+                                       action=Gtk.FileChooserAction.OPEN)
+            fc.add_buttons("Cancel", Gtk.ResponseType.CANCEL, "Use this file", Gtk.ResponseType.OK)
+            flt = Gtk.FileFilter()
+            flt.set_name("Juniper .iso files")
+            flt.add_pattern("*.iso")
+            flt.add_pattern("*.ISO")
+            fc.add_filter(flt)
+            fc.set_current_folder(os.path.expanduser("~/Downloads"))
+            path = fc.get_filename() if fc.run() == Gtk.ResponseType.OK else None
+            fc.destroy()
+            if path:
+                update_from(path)
+
+        def use_usb(*_):
+            src = juniper_usb()
+            if not src:
+                show_status()
+                sub.set_text("No Juniper USB stick was found. Plug one in, wait a moment, and try again.")
+                return
+            update_from(src)
+
+        iso_btn.connect("clicked", choose_iso)
+        usb_btn.connect("clicked", use_usb)
+
         content.pack_start(heading("About"), False, False, 0)
-        content.pack_start(card("Your version", f"{edition()['name']} {version}", None, edition().get("logo")),
-                           False, False, 0)
+        version_card = card("Your version", f"{edition()['name']} {version}", None, edition().get("logo"))
+        content.pack_start(version_card, False, False, 0)
 
         def on_map(*_):
             show_status()
@@ -1848,6 +2025,8 @@ def run_gui(argv):
 
         custom_card.set_no_show_all(True)
         sw.connect("map", on_map)
+        content.pack_start(looking_for([("Looking for app updates?", "app-updates"),
+                                        ("Looking for driver updates?", "drivers")]), False, False, 0)
         return sw
 
     # --------------------------------------------------- language & region
@@ -1949,6 +2128,8 @@ def run_gui(argv):
         vb.pack_start(card("Keyboard layout", "Which letters your keys type",
                            combo(keyboard_layouts(), current_layout(), set_layout), "input-keyboard"),
                       False, False, 0)
+        vb.pack_start(looking_for([("Looking for keyboard or mouse settings?", "cursor"),
+                                   ("Looking for text size?", "personalization")]), False, False, 0)
         return sw
 
     # ----------------------------------------------------- front button
@@ -2081,6 +2262,8 @@ def run_gui(argv):
             lb.set_line_wrap(True)
             lb.set_max_width_chars(40)
             vb.pack_start(card(k, None, lb), False, False, 0)
+        vb.pack_start(looking_for([("Looking for updates?", "updates"),
+                                   ("Looking for drivers?", "drivers")]), False, False, 0)
         return sw
 
     # ---------------------------------------------------------------- window
@@ -2178,9 +2361,9 @@ def run_gui(argv):
             self.search.get_style_context().add_class("js-settings-search")
             store = Gtk.ListStore(str, str, str)        # title, target page or "", icon
             for title, target, words, icon in settings_index.all_settings():
-                store.append([title, target if isinstance(target, str) else "", icon])
+                store.append([juniper_i18n.tr(title), target if isinstance(target, str) else "", icon])
             for key, title, icon, _b in pages:
-                store.append([title, key, icon])
+                store.append([juniper_i18n.tr(title), key, icon])
             comp = Gtk.EntryCompletion(model=store, minimum_key_length=1)
             comp.set_popup_set_width(True)
             icon_cell = Gtk.CellRendererPixbuf()
@@ -2189,7 +2372,7 @@ def run_gui(argv):
             text_cell = Gtk.CellRendererText()
             comp.pack_start(text_cell, True)
             comp.add_attribute(text_cell, "text", 0)
-            words_of = {t: w for t, _tg, w, _i in settings_index.all_settings()}
+            words_of = {juniper_i18n.tr(t): w for t, _tg, w, _i in settings_index.all_settings()}
 
             def matches(text, title):
                 q = text.lower().strip()
@@ -2202,7 +2385,7 @@ def run_gui(argv):
                     self.show_page(target)
                 else:
                     for t, tg, _w, _i in settings_index.all_settings():
-                        if t == title and isinstance(tg, list):
+                        if juniper_i18n.tr(t) == title and isinstance(tg, list):
                             subprocess.Popen(tg, start_new_session=True)
                 self.search.set_text("")
 

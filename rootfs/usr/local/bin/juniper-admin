@@ -5,6 +5,9 @@
 #   juniper-admin formats LOCALE     dates, numbers, currency, measurements
 #   juniper-admin upgrade            install app and system updates
 #   juniper-admin juniper-update TAG install a new Juniper version (e.g. v0.4-beta)
+#   juniper-admin update-from SRC [--check]  update Juniper from an .iso file or a
+#                                    Juniper USB stick (keeps everything); --check
+#                                    only says which version it has
 #   juniper-admin wine               add Windows program support
 #   juniper-admin wine-remove        remove Windows program support
 #   juniper-admin drivers [--nonfree] PKG...  install or update driver/firmware
@@ -33,7 +36,39 @@ ensure_locale() {
 case "$action" in
     language)
         ensure_locale "$arg"
-        update-locale "LANG=$arg" "LANGUAGE=$(echo "$arg" | cut -d. -f1)" ;;
+        update-locale "LANG=$arg" "LANGUAGE=$(echo "$arg" | cut -d. -f1)"
+        # the login screen starts your session in your account's language: set it too
+        if [ -n "${PKEXEC_UID:-}" ] && who=$(id -nu "$PKEXEC_UID" 2>/dev/null); then
+            busctl call org.freedesktop.Accounts "/org/freedesktop/Accounts/User$PKEXEC_UID" \
+                org.freedesktop.Accounts.User SetLanguage s "$arg" >/dev/null 2>&1 || {
+                f="/var/lib/AccountsService/users/$who"
+                mkdir -p /var/lib/AccountsService/users
+                if [ -f "$f" ] && grep -q '^Language=' "$f"; then sed -i "s/^Language=.*/Language=$arg/" "$f"
+                elif [ -f "$f" ]; then printf 'Language=%s\n' "$arg" >> "$f"
+                else printf '[User]\nLanguage=%s\n' "$arg" > "$f"; fi; }
+            home=$(getent passwd "$who" | cut -d: -f6)
+            if [ -d "$home" ]; then
+                printf '[Desktop]\nLanguage=%s\nSession=xfce\n' "$(echo "$arg" | sed 's/UTF-8/utf8/')" > "$home/.dmrc"
+                chown "$PKEXEC_UID" "$home/.dmrc"
+            fi
+        fi
+        # language packs for apps that keep their translations separately (best effort,
+        # needs internet; the language itself is already set)
+        ll=$(echo "$arg" | cut -c1-2); cc=$(echo "$arg" | cut -d_ -f2 | cut -c1-2 | tr A-Z a-z)
+        packs=""
+        pick() {   # first package name that exists
+            for p in "$@"; do apt-cache show "$p" >/dev/null 2>&1 && { packs="$packs $p"; return; }; done
+        }
+        if [ "$ll" != en ] || [ "$cc" != us ]; then
+            echo "status:Getting language packs"
+            apt-get update -q >/dev/null 2>&1 || true
+            dpkg -s firefox-esr >/dev/null 2>&1 && pick "firefox-esr-l10n-$ll-$cc" "firefox-esr-l10n-$ll"
+            dpkg -s thunderbird >/dev/null 2>&1 && pick "thunderbird-l10n-$ll-$cc" "thunderbird-l10n-$ll"
+            dpkg -s libreoffice-core >/dev/null 2>&1 && pick "libreoffice-l10n-$ll-$cc" "libreoffice-l10n-$ll"
+            pick "hunspell-$ll-$cc" "hunspell-$ll"
+            [ -n "$packs" ] && { $APT install $packs || echo "Couldn't get the language packs:$packs" >&2; }
+        fi
+        true ;;
     formats)
         ensure_locale "$arg"
         update-locale "LC_TIME=$arg" "LC_NUMERIC=$arg" "LC_MONETARY=$arg" \
@@ -55,6 +90,38 @@ case "$action" in
         echo "status:Installing Juniper $arg"
         bash "$(ls -d "$work"/*/ | head -1)juniper-setup.sh" --update
         /usr/local/bin/juniper-update-check || true ;;
+    update-from)
+        src="$arg"; mode="${3:-}"
+        mnt=$(mktemp -d /run/juniper-media.XXXXXX)
+        mounted=no
+        unmount() { [ "$mounted" = yes ] && umount "$mnt" 2>/dev/null; mounted=no; rmdir "$mnt" 2>/dev/null || true; }
+        trap unmount EXIT
+        if [ -d "$src" ]; then
+            root="$src"
+        elif [ -b "$src" ]; then
+            root=$(findmnt -n -o TARGET --source "$src" 2>/dev/null | head -1)
+            if [ -z "$root" ]; then mount -o ro "$src" "$mnt"; mounted=yes; root="$mnt"; fi
+        elif [ -f "$src" ]; then
+            case "$src" in *.iso|*.ISO) ;; *) echo "not an .iso file: $src" >&2; exit 2 ;; esac
+            mount -o loop,ro "$src" "$mnt"; mounted=yes; root="$mnt"
+        else
+            echo "not found: $src" >&2; exit 2
+        fi
+        if [ ! -f "$root/juniper/juniper-setup.sh" ]; then
+            echo "result:not-juniper"; exit 4
+        fi
+        ver=$(cat "$root/juniper/rootfs/etc/juniper/version" 2>/dev/null || echo unknown)
+        echo "version:$ver"
+        [ "$mode" = --check ] && exit 0
+        work=$(mktemp -d /var/tmp/juniper-update.XXXXXX)
+        echo "status:Copying Juniper $ver"
+        cp -r "$root/juniper/." "$work/"
+        unmount
+        echo "status:Installing Juniper $ver"
+        bash "$work/juniper-setup.sh" --update
+        rm -rf "$work"
+        /usr/local/bin/juniper-update-check || true
+        echo "result:updated" ;;
     wine)
         [ "$(dpkg --print-architecture)" = amd64 ] || { echo "Windows programs need a 64-bit PC" >&2; exit 3; }
         if ! dpkg --print-foreign-architectures | grep -qx i386; then
@@ -133,5 +200,5 @@ case "$action" in
             echo "$id" | grep -Eq '^[a-z0-9-]+$' || { echo "bad app name: $id" >&2; exit 2; }
         done
         exec python3 /usr/local/lib/juniper/juniper_extra_apps.py install "$@" ;;
-    *) sed -n '2,15p' "$0"; exit 2 ;;
+    *) sed -n '2,18p' "$0"; exit 2 ;;
 esac

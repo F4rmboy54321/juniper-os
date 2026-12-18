@@ -53,6 +53,6 @@ def run_admin(args, on_progress, as_root=False, info=None):
             on_progress(0.60 + float(parts[2]) / 100 * 0.40, "Installing… " + parts[3])
         elif parts[0] == "status" and len(parts) >= 2:
             on_progress(None, parts[1])
-        elif parts[0] == "result" and len(parts) >= 2 and info is not None:
-            info["result"] = parts[1]
+        elif parts[0] in ("result", "version") and len(parts) >= 2 and info is not None:
+            info[parts[0]] = parts[1]
     return proc.wait()

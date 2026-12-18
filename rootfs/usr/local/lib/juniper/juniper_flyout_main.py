@@ -21,6 +21,9 @@ gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 import juniper_ui as ui  # noqa: E402
+import juniper_i18n  # noqa: E402
+
+juniper_i18n.install(Gtk)
 
 RUN = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/juniper-{os.getuid()}"
 PIDFILE = os.path.join(RUN, "juniper-flyout.pid")

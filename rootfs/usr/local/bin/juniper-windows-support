@@ -13,6 +13,8 @@ sys.path.insert(0, "/usr/local/lib/juniper")
 import gi  # noqa: E402
 gi.require_version("Gtk", "3.0")
 from gi.repository import GLib, Gtk  # noqa: E402
+import juniper_i18n  # noqa: E402
+juniper_i18n.install(Gtk)               # show text in the chosen language
 
 import juniper_apps as apps  # noqa: E402
 import juniper_ui as ui  # noqa: E402

@@ -66,6 +66,10 @@ rsvg-convert -w 1024 -h 768 --keep-aspect-ratio "$REPO/rootfs/usr/share/backgrou
     -o "$ISO/boot/grub/juniper-bg.png"
 mkdir -p "$ISO/boot/grub/fonts"
 cp /usr/share/grub/unicode.pf2 "$ISO/boot/grub/fonts/" 2>/dev/null || true
+# Juniper's own files, so an installed Juniper can update itself from this
+# .iso or USB stick (Settings > Updates & drivers) without wiping anything
+rm -rf "$ISO/juniper" && mkdir -p "$ISO/juniper"
+cp -r "$REPO/juniper-setup.sh" "$REPO/rootfs" "$REPO/theme" "$ISO/juniper/"
 (cd "$ISO" && find live -type f -print0 | xargs -0 md5sum > md5sum.txt)
 
 # ------------------------------------------------------------------ 4 ------

@@ -1,7 +1,15 @@
 [Desktop Entry]
 Type=Application
 Name=Settings
+Name[es]=Configuración
+Name[fr]=Paramètres
+Name[de]=Einstellungen
+Name[pt]=Configurações
 Comment=Change how Juniper looks and works
+Comment[es]=Cambia el aspecto y el funcionamiento de Juniper
+Comment[fr]=Modifier l'apparence et le fonctionnement de Juniper
+Comment[de]=Aussehen und Verhalten von Juniper ändern
+Comment[pt]=Altere a aparência e o funcionamento do Juniper
 Exec=juniper-settings
 Icon=juniper-settings
 NoDisplay=false

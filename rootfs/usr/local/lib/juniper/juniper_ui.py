@@ -34,6 +34,9 @@ button.j-icon-button { padding: 4px; min-width: 24px; min-height: 24px; }
 }
 .js-tabs button:checked label { color: @j_accent_fg; }
 .js-tabs button:hover:not(:checked) { background-color: @j_hover; }
+button.j-link { padding: 3px 6px; }
+button.j-link label { color: @j_accent; }
+button.j-link:hover label { text-decoration: underline; }
 entry.js-settings-search { border-radius: 99px; padding: 4px 14px; min-height: 26px; }
 .js-settings-top { border-bottom: 1px solid @j_border; }
 """
