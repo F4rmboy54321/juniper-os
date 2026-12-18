@@ -19,7 +19,8 @@ import threading
 sys.path.insert(0, "/usr/local/lib/juniper")
 import gi
 gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk  # noqa: E402
+gi.require_version("Gdk", "3.0")
+from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
 TEST = "--test" in sys.argv
 FLAG = "/etc/juniper/firstboot"
@@ -74,7 +75,17 @@ class Setup(Gtk.Window):
         super().__init__(title="Juniper Setup")
         self.ed = read_edition()
         self.set_default_size(1100, 720)
+        settings = Gtk.Settings.get_default()
+        settings.set_property("gtk-font-name", "Inter 10")
+        settings.set_property("gtk-icon-theme-name", "Papirus")
         if not TEST:
+            # there's no window manager yet, so cover the whole screen by hand
+            mon = Gdk.Display.get_default().get_primary_monitor() or Gdk.Display.get_default().get_monitor(0)
+            if mon is not None:
+                geo = mon.get_geometry()
+                self.set_default_size(geo.width, geo.height)
+                self.move(geo.x, geo.y)
+            self.set_decorated(False)
             self.fullscreen()
         self.connect("destroy", Gtk.main_quit)
 

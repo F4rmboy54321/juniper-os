@@ -1,0 +1,31 @@
+#!/bin/sh
+# Starts first-boot setup (run as root by juniper-firstboot.service).
+# Waits for the graphics driver, tries the setup screen up to 3 times, and if
+# it can't be shown at all, asks for the account in text mode instead, so
+# there is always an account to sign in with.
+# What happened is written to /var/log/juniper-firstboot.log
+FLAG=/etc/juniper/firstboot
+LOG=/var/log/juniper-firstboot.log
+exec >>"$LOG" 2>&1
+echo "=== $(date): first-boot setup starting"
+# the graphics driver can take a few seconds on real hardware
+i=0
+while [ $i -lt 40 ]; do
+    ls /dev/dri/card* >/dev/null 2>&1 && break
+    i=$((i + 1)); sleep 0.5
+done
+udevadm settle --timeout=15 2>/dev/null
+ls -l /dev/dri /dev/fb* 2>/dev/null
+for try in 1 2 3; do
+    [ -e "$FLAG" ] || exit 0
+    echo "--- setup screen, try $try"
+    xinit /usr/local/bin/juniper-firstboot-session -- :0 vt7 -nolisten tcp -keeptty
+    echo "--- setup screen ended with code $?"
+    [ -e "$FLAG" ] || exit 0          # the account was created
+    sleep 3
+done
+echo "--- the setup screen didn't work; asking in text mode"
+chvt 7 2>/dev/null
+TERM=linux /usr/local/bin/juniper-firstboot-text </dev/tty7 >/dev/tty7 2>&1
+echo "--- text mode setup ended with code $?"
+exit 0

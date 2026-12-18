@@ -2,13 +2,13 @@
 Description=Juniper first-boot setup (create your account)
 ConditionPathExists=/etc/juniper/firstboot
 ConditionKernelCommandLine=!boot=live
-After=systemd-user-sessions.service systemd-logind.service plymouth-quit-wait.service
+After=systemd-user-sessions.service systemd-logind.service plymouth-quit-wait.service systemd-udev-settle.service
 Before=display-manager.service lightdm.service
 Conflicts=getty@tty7.service
 
 [Service]
 Type=oneshot
-ExecStart=/usr/bin/xinit /usr/local/bin/juniper-firstboot-session -- :0 vt7 -nolisten tcp -keeptty
+ExecStart=/usr/local/bin/juniper-firstboot-start
 TTYPath=/dev/tty7
 StandardInput=tty
 StandardOutput=journal

@@ -1,0 +1,36 @@
+#!/bin/bash
+# Text-mode first-boot setup: used only if the graphical setup screen can't
+# start (for example because of a graphics problem). Creates your account.
+FLAG=/etc/juniper/firstboot
+GROUPS_WANTED="sudo adm audio video plugdev netdev bluetooth lpadmin input render users dialout"
+T="Juniper setup"
+ask() { dialog --stdout --no-cancel --title "$T" "$@"; }
+ask --msgbox "Welcome to Juniper!\n\nThe setup screen couldn't start, so let's create your account here instead. Use the keyboard: type, then press Enter.\n\nYou can change everything else later in Settings." 12 64
+while :; do
+    name=$(ask --inputbox "Your name (for example: Sam Smith)" 9 64)
+    [ -n "$name" ] && break
+done
+suggest=$(echo "$name" | awk '{print tolower($1)}' | tr -cd 'a-z0-9')
+while :; do
+    user=$(ask --inputbox "Username: lowercase letters and numbers, no spaces" 9 64 "$suggest")
+    if ! echo "$user" | grep -Eq '^[a-z][a-z0-9_-]{0,31}$'; then
+        ask --msgbox "Usernames start with a letter and use only a-z, 0-9, - and _." 7 64
+    elif id "$user" >/dev/null 2>&1; then
+        ask --msgbox "The username \"$user\" is already taken. Try another." 7 64
+    else
+        break
+    fi
+done
+while :; do
+    pw1=$(ask --insecure --passwordbox "Create a password" 9 64)
+    pw2=$(ask --insecure --passwordbox "Type the password again" 9 64)
+    if [ -z "$pw1" ]; then ask --msgbox "Please type a password." 7 40
+    elif [ "$pw1" != "$pw2" ]; then ask --msgbox "The passwords don't match. Try again." 7 50
+    else break; fi
+done
+groups=""
+for g in $GROUPS_WANTED; do getent group "$g" >/dev/null && groups="$groups${groups:+,}$g"; done
+useradd -m -s /bin/bash -c "$name" ${groups:+-G "$groups"} "$user" &&
+    printf '%s:%s\n' "$user" "$pw1" | chpasswd &&
+    rm -f "$FLAG" &&
+    ask --msgbox "All set! Sign in as \"$user\" with your new password on the next screen." 7 64
