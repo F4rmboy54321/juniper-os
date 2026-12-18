@@ -1,11 +1,13 @@
 [Desktop Entry]
 Type=Application
 Name=Windows Program Loader
+Name[ru]=Запуск программ Windows
 Name[es]=Cargador de programas de Windows
 Name[fr]=Lanceur de programmes Windows
 Name[de]=Windows-Programmstarter
 Name[pt]=Carregador de programas do Windows
 Comment=Open Windows programs (.exe and .msi)
+Comment[ru]=Открытие программ Windows (.exe и .msi)
 Comment[es]=Abre programas de Windows (.exe y .msi)
 Comment[fr]=Ouvrir des programmes Windows (.exe et .msi)
 Comment[de]=Windows-Programme öffnen (.exe und .msi)

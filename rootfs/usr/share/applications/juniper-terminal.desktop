@@ -1,11 +1,13 @@
 [Desktop Entry]
 Type=Application
 Name=Terminal
+Name[ru]=Терминал
 Name[es]=Terminal
 Name[fr]=Terminal
 Name[de]=Terminal
 Name[pt]=Terminal
 Comment=Run commands
+Comment[ru]=Выполнение команд
 Comment[es]=Ejecuta órdenes
 Comment[fr]=Exécuter des commandes
 Comment[de]=Befehle ausführen

@@ -25,6 +25,7 @@ case "$lang" in
     fr*) T_VOL="Volume"; T_MUTED="Muet"; T_MIC_OFF="Micro désactivé"; T_MIC_ON="Micro activé" ;;
     de*) T_VOL="Lautstärke"; T_MUTED="Stumm"; T_MIC_OFF="Mikrofon aus"; T_MIC_ON="Mikrofon an" ;;
     pt*) T_VOL="Volume"; T_MUTED="Mudo"; T_MIC_OFF="Microfone desligado"; T_MIC_ON="Microfone ligado" ;;
+    ru*) T_VOL="Громкость"; T_MUTED="Звук выключен"; T_MIC_OFF="Микрофон выключен"; T_MIC_ON="Микрофон включён" ;;
     *)   T_VOL="Volume"; T_MUTED="Muted"; T_MIC_OFF="Microphone off"; T_MIC_ON="Microphone on" ;;
 esac
 

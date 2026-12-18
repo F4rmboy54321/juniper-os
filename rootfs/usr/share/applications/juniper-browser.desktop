@@ -1,11 +1,13 @@
 [Desktop Entry]
 Type=Application
 Name=Web Browser
+Name[ru]=Веб-браузер
 Name[es]=Navegador web
 Name[fr]=Navigateur web
 Name[de]=Webbrowser
 Name[pt]=Navegador web
 Comment=Browse the web
+Comment[ru]=Просмотр веб-страниц
 Comment[es]=Navega por la web
 Comment[fr]=Naviguer sur le web
 Comment[de]=Im Web surfen

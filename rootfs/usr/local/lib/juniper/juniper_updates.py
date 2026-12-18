@@ -109,3 +109,28 @@ def describe_time(ts):
     if time.time() - ts < 2 * 86400 and (now.tm_yday - t.tm_yday) % 365 == 1:
         return f"Yesterday, {clock}"
     return time.strftime("%B %-d, ", t) + clock
+
+
+RESTART_FILE = "/run/juniper-restart-needed"
+
+
+def restart_needed():
+    """Why a restart is needed to finish an update ("kernel", "drivers", "system",
+    "juniper"), or "" if none is needed."""
+    try:
+        with open(RESTART_FILE) as f:
+            return f.readline().strip() or "system"
+    except OSError:
+        return "system" if os.path.exists("/run/reboot-required") else ""
+
+
+RESTART_REASONS = {
+    "kernel": "The update includes a new Linux kernel, the core of the system. Restart to start using it.",
+    "drivers": "New drivers or firmware were installed. Restart to start using them.",
+    "system": "Some important system parts were updated. Restart to finish applying them.",
+    "juniper": "Restart to finish updating Juniper.",
+}
+
+
+def restart_reason_text(reason):
+    return RESTART_REASONS.get(reason, RESTART_REASONS["system"])

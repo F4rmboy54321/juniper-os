@@ -578,6 +578,29 @@ def run_gui(argv):
         box.pack_start(child, True, True, 0)
         return box
 
+    def restart_now(*_):
+        subprocess.Popen(["xfce4-session-logout", "--reboot"])
+
+    def ask_restart(win, reason):
+        """After an update that needs a restart: Restart now, or later."""
+        dlg = Gtk.MessageDialog(transient_for=win, modal=True, message_type=Gtk.MessageType.QUESTION,
+                                text="Restart to finish updating?")
+        dlg.format_secondary_text(upd.restart_reason_text(reason) +
+                                  " Save your work first. If you restart later, the update "
+                                  "finishes the next time you turn on your device.")
+        dlg.add_buttons("Restart later", Gtk.ResponseType.CANCEL, "Restart now", Gtk.ResponseType.OK)
+        dlg.set_default_response(Gtk.ResponseType.OK)
+        ok = dlg.get_widget_for_response(Gtk.ResponseType.OK)
+        if ok is not None:
+            ok.get_style_context().add_class("suggested-action")
+            ok.grab_focus()
+        resp = dlg.run()
+        dlg.destroy()
+        if resp == Gtk.ResponseType.OK:
+            restart_now()
+            return True
+        return False
+
     def heading(text):
         lb = label(text, "j-section-title")
         lb.set_margin_top(14)
@@ -1424,6 +1447,7 @@ def run_gui(argv):
                 return
             names = chosen[0]["name"] if len(chosen) == 1 else f"{len(chosen)} apps"
             set_busy(True, f"Updating {names}…")
+            info = {}
 
             def done(code):
                 set_busy(False)
@@ -1431,8 +1455,10 @@ def run_gui(argv):
                     tstatus.set_text(apps.permission_problem(code) or
                                      "Some apps couldn't be updated. Check your internet connection.")
                 load()
+                if code == 0 and info.get("restart"):
+                    ask_restart(win, info["restart"])
 
-            ui.background(lambda: apps.run_admin(args, progress), done)
+            ui.background(lambda: apps.run_admin(args, progress, info=info), done)
 
         check_all.connect("clicked", check)
         update_all.connect("clicked", lambda *_: update_apps(
@@ -1476,9 +1502,13 @@ def run_gui(argv):
         restart = Gtk.Button(label="Restart now")
         restart.set_valign(Gtk.Align.CENTER)
         restart.set_no_show_all(True)
-        restart.connect("clicked", lambda *_: subprocess.Popen(["xfce4-session-logout", "--reboot"]))
-        top.pack_end(restart, False, False, 0)
-        top.pack_end(all_btn, False, False, 0)
+        restart.connect("clicked", restart_now)
+        top.connect("map", lambda *_: restart.set_visible(bool(upd.restart_needed())))
+        top_btns = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        top_btns.set_valign(Gtk.Align.CENTER)
+        top_btns.pack_start(all_btn, False, False, 0)
+        top_btns.pack_start(restart, False, False, 0)
+        top.pack_end(top_btns, False, False, 0)
         box.pack_start(top, False, False, 0)
         bar = Gtk.ProgressBar()
         bar.set_no_show_all(True)
@@ -1526,9 +1556,12 @@ def run_gui(argv):
                 set_busy(False)
                 if code == 0 and info.get("result") == "changed":
                     ttitle.set_text("Drivers updated")
-                    tstatus.set_text(f"New drivers or firmware for {what} are installed. Restart your "
-                                     "device to start using them.")
-                    restart.show()
+                    if info.get("restart"):
+                        tstatus.set_text(f"New drivers or firmware for {what} are installed. Restart your "
+                                         "device to start using them.")
+                        restart.show()
+                    else:
+                        tstatus.set_text(f"New drivers or firmware for {what} are installed and ready.")
                 elif code == 0:
                     ttitle.set_text("Your drivers are up to date")
                     tstatus.set_text(f"{what[0].upper() + what[1:]} already has the best drivers Juniper "
@@ -1538,6 +1571,8 @@ def run_gui(argv):
                     tstatus.set_text(apps.permission_problem(code) or
                                      "Check that you're connected to the internet, then try again.")
                 refresh()
+                if code == 0 and info.get("restart"):
+                    ask_restart(win, info["restart"])
 
             ui.background(lambda: apps.run_admin(args, progress, info=info), done)
 
@@ -1628,9 +1663,11 @@ def run_gui(argv):
             b1.connect("clicked", lambda *_: auto_one(d))
             b2 = Gtk.Button(label="Update manually")
             b2.connect("clicked", lambda *_: manual(d))
-            for b in (b2, b1):
-                b.set_valign(Gtk.Align.CENTER)
-                c.pack_end(b, False, False, 0)
+            bb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)   # stacked, so long words fit
+            bb.set_valign(Gtk.Align.CENTER)
+            for b in (b1, b2):
+                bb.pack_start(b, False, False, 0)
+            c.pack_end(bb, False, False, 0)
             c.buttons = [b1, b2]
             return c
 
@@ -1702,7 +1739,8 @@ def run_gui(argv):
         tb.pack_start(title, False, False, 0)
         tb.pack_start(sub, False, False, 0)
         top.pack_start(tb, True, True, 0)
-        buttons = Gtk.Box(spacing=8)
+        buttons = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)   # stacked, so long words fit
+        buttons.set_valign(Gtk.Align.CENTER)
         buttons.set_valign(Gtk.Align.CENTER)
         check_btn = Gtk.Button(label="Check for updates")
         install_btn = Gtk.Button(label="Install updates")
@@ -1745,7 +1783,15 @@ def run_gui(argv):
             else:
                 title.set_text("Juniper hasn't looked for updates yet")
             text = f"Last checked: {upd.describe_time(st['checked'])}"
-            if st["error"]:
+            pending = upd.restart_needed()          # "Restart later" was chosen
+            restart_btn.set_visible(bool(pending))
+            if pending:
+                title.set_text("Restart to finish updating")
+                icon.set_from_icon_name("system-reboot", Gtk.IconSize.DIALOG)
+                text = upd.restart_reason_text(pending)
+                install_btn.hide()
+                juniper_btn.hide()
+            elif st["error"]:
                 text = f"{st['error']}\n{text}"
             if state.get("note"):
                 text = f"{state.pop('note')}\n{text}"
@@ -1797,11 +1843,17 @@ def run_gui(argv):
         def install(*_):
             busy(True, "Installing updates…")
             sub.set_text("This can take a while. You can keep using your device.")
-            ui.background(lambda: apps.run_admin(["upgrade"], progress),
-                          lambda c: (busy(False), show_status(),
-                                     c != 0 and sub.set_text(apps.permission_problem(c) or
-                                                             "Some updates couldn't be installed. "
-                                                             "Try again later.")))
+            info = {}
+
+            def done(c):
+                busy(False)
+                show_status()
+                if c != 0:
+                    sub.set_text(apps.permission_problem(c) or "Some updates couldn't be installed. Try again later.")
+                elif info.get("restart"):
+                    ask_restart(win, info["restart"])
+
+            ui.background(lambda: apps.run_admin(["upgrade"], progress, info=info), done)
 
         def get_juniper(*_):
             st = upd.read_status()
@@ -1817,6 +1869,7 @@ def run_gui(argv):
                     for w in (check_btn, install_btn, juniper_btn):
                         w.hide()
                     restart_btn.show()
+                    ask_restart(win, "juniper")
                 elif apps.permission_problem(code):
                     sub.set_text(apps.permission_problem(code))
                 else:
@@ -1828,7 +1881,7 @@ def run_gui(argv):
         check_btn.connect("clicked", check)
         install_btn.connect("clicked", install)
         juniper_btn.connect("clicked", get_juniper)
-        restart_btn.connect("clicked", lambda *_: subprocess.Popen(["xfce4-session-logout", "--reboot"]))
+        restart_btn.connect("clicked", restart_now)
 
         jlabel = label("", "juniper-dim", wrap=True)
         jlabel.set_no_show_all(True)
@@ -1885,7 +1938,7 @@ def run_gui(argv):
             version = "?"
         # update from an .iso file or a Juniper USB stick (keeps everything)
         content.pack_start(heading("Update from a file or USB stick"), False, False, 0)
-        media_box = Gtk.Box(spacing=8)
+        media_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
         iso_btn = Gtk.Button(label="Choose .iso file\u2026")
         usb_btn = Gtk.Button(label="Use USB stick")
         media_box.pack_start(iso_btn, False, False, 0)
@@ -1975,6 +2028,7 @@ def run_gui(argv):
                         sub.set_text(f"Juniper {new} is installed.")
                         if getattr(version_card, "subtitle", None):
                             version_card.subtitle.set_text(f"{edition()['name']} {new}")
+                        ask_restart(win, "juniper")
                         for w in (check_btn, install_btn, juniper_btn):
                             w.hide()
                         restart_btn.show()
@@ -2055,10 +2109,19 @@ def run_gui(argv):
             status.show()
             ui.background(work, done)
 
+        def language_done_text(loc_name):
+            code = loc_name.split(".")[0]
+            text = "Sign out and back in to see the new language."
+            if not code.startswith("en") and not any(
+                    os.path.exists(f"/usr/share/juniper/locale/{c}.json") for c in (code, code.split("_")[0])):
+                text += (" Juniper's own menus and Settings aren't translated into this language yet, "
+                         "so they stay in English. Other apps will use the new language.")
+            return text
+
         vb.pack_start(heading("Language"), False, False, 0)
         vb.pack_start(card("Juniper display language", "Menus, apps and Settings will use this language",
                            combo(LANGUAGES, loc.get("LANG", "en_US.UTF-8"),
-                                 lambda v: admin("language", v, "Sign out and back in to see the new language.")),
+                                 lambda v: admin("language", v, language_done_text(v))),
                            "preferences-desktop-locale"), False, False, 0)
         vb.pack_start(card("Regional format", "How dates, numbers and money are written",
                            combo(LANGUAGES, loc.get("LC_TIME", loc.get("LANG", "en_US.UTF-8")),

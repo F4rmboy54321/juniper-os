@@ -33,6 +33,29 @@ ensure_locale() {
     fi
 }
 
+# --- does this update need a restart? -------------------------------------
+RESTART_FILE=/run/juniper-restart-needed   # /run is emptied by a restart
+snapshot() { dpkg-query -W -f='${Package} ${Version}\n' 2>/dev/null | LC_ALL=C sort; }
+restart_check() {   # $1 = package list from before the update
+    changed=$(snapshot | LC_ALL=C comm -13 "$1" - | cut -d' ' -f1)
+    reason=""
+    if echo "$changed" | grep -Eq '^(linux-image-|linux-modules-|linux-signed-)'; then
+        reason=kernel
+    elif echo "$changed" | grep -Eq '^(firmware-|linux-firmware|intel-microcode|amd64-microcode|nvidia-|libnvidia-|xserver-xorg-core|xserver-xorg-video-|libdrm)|mesa'; then
+        reason=drivers
+    elif echo "$changed" | grep -Eqx '(libc6|systemd|libsystemd0|udev|libudev1|dbus|dbus-daemon|dbus-broker|libdbus-1-3|lightdm|xserver-xorg-legacy)' \
+         || [ -f /run/reboot-required ]; then
+        reason=system
+    fi
+    [ -n "$reason" ] && echo "$reason" > "$RESTART_FILE"
+    [ -f "$RESTART_FILE" ] && echo "restart:$(head -1 "$RESTART_FILE")"
+    rm -f "$1"
+}
+snap=""
+case "$action" in
+    upgrade|drivers|upgrade-apps|install-deb) snap=$(mktemp); snapshot > "$snap" ;;
+esac
+
 case "$action" in
     language)
         ensure_locale "$arg"
@@ -89,7 +112,8 @@ case "$action" in
         tar -xzf "$work/juniper.tar.gz" -C "$work"
         echo "status:Installing Juniper $arg"
         bash "$(ls -d "$work"/*/ | head -1)juniper-setup.sh" --update
-        /usr/local/bin/juniper-update-check || true ;;
+        /usr/local/bin/juniper-update-check || true
+        echo juniper > "$RESTART_FILE"; echo "restart:juniper" ;;
     update-from)
         src="$arg"; mode="${3:-}"
         mnt=$(mktemp -d /run/juniper-media.XXXXXX)
@@ -121,6 +145,7 @@ case "$action" in
         bash "$work/juniper-setup.sh" --update
         rm -rf "$work"
         /usr/local/bin/juniper-update-check || true
+        echo juniper > "$RESTART_FILE"; echo "restart:juniper"
         echo "result:updated" ;;
     wine)
         [ "$(dpkg --print-architecture)" = amd64 ] || { echo "Windows programs need a 64-bit PC" >&2; exit 3; }
@@ -202,3 +227,5 @@ case "$action" in
         exec python3 /usr/local/lib/juniper/juniper_extra_apps.py install "$@" ;;
     *) sed -n '2,18p' "$0"; exit 2 ;;
 esac
+[ -n "$snap" ] && restart_check "$snap"
+true
