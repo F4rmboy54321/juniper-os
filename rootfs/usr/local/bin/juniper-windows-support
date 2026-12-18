@@ -129,9 +129,9 @@ class Window(Gtk.Window):
                 self.add_btn.show()
             else:
                 self.add_btn.hide()
-        elif code in (126, 127):
+        elif apps.permission_problem(code):
             self.title.set_markup("<span size='large' weight='bold'>Add Windows program support?</span>")
-            self.status.set_text("Cancelled.")
+            self.status.set_text(apps.permission_problem(code))
             self.bar.hide()
             self.add_btn.set_sensitive(True)
         else:

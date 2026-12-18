@@ -82,9 +82,9 @@ class Window(Gtk.Window):
             if code == 0:
                 self.bar.set_fraction(1.0)
                 self.status.set_text("Done! Your new apps are in the Start menu.")
-            elif code in (126, 127):
+            elif apps.permission_problem(code):
                 self.bar.hide()
-                self.status.set_text("Cancelled.")
+                self.status.set_text(apps.permission_problem(code))
             else:
                 self.status.set_text("Some apps couldn't be installed. Check your internet connection "
                                      "and try again.")

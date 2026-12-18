@@ -1,16 +1,42 @@
 #!/bin/sh
 # Look for updates. Run as root through pkexec (no password is needed for this).
-# Writes the result to /var/lib/juniper/update-status for Settings to show.
+# Writes the result to /var/lib/juniper/update-status for Settings to show, and
+# everything apt said to /var/log/juniper-update.log
 set -u
 mkdir -p /var/lib/juniper
+LOG=/var/log/juniper-update.log
+echo "=== $(date): checking for updates" >> "$LOG"
 err=""
-if ! apt-get update -qq >/dev/null 2>&1; then
-    err="Couldn't reach the update servers. Check your internet connection."
+out=$(apt-get update 2>&1); code=$?
+if echo "$out" | grep -q "not valid yet"; then
+    # The clock is behind (common right after installing). Sync it, then
+    # check again without the date test; downloads are still signature-checked.
+    echo "clock looks wrong ($(date)); syncing and retrying" >> "$LOG"
+    timedatectl set-ntp true 2>/dev/null; sleep 5
+    out=$(apt-get -o Acquire::Check-Date=false update 2>&1); code=$?
+fi
+echo "$out" >> "$LOG"
+if [ $code -ne 0 ] || echo "$out" | grep -qE '^(E:|W: Failed to fetch|W: Some index files failed)'; then
+    reason=$(echo "$out" | grep -E '^(E|W):' | head -1)
+    case "$out" in
+        *"Temporary failure resolving"*|*"Could not resolve"*)
+            err="Couldn't find the update servers. Check that you're connected to the internet." ;;
+        *"not valid yet"*)
+            err="This device's clock is wrong. Turn on Settings > Language & region > Set the time automatically, then try again." ;;
+        *"timed out"*|*"unreachable"*|*"No route"*|*"Connection failed"*|*"Could not connect"*)
+            err="Couldn't connect to the update servers. Check your internet connection." ;;
+        *NO_PUBKEY*|*"not signed"*|*"is not signed"*)
+            err="The update servers' security check failed. Try again later." ;;
+        *"Could not get lock"*|*"is held by process"*)
+            err="Another update is already running. Try again in a few minutes." ;;
+        *)  err="Couldn't check for updates (${reason:-unknown problem})." ;;
+    esac
+    echo "result: $err" >> "$LOG"
 fi
 apt=$(apt-get -s -o Debug::NoLocking=1 full-upgrade 2>/dev/null | grep -c '^Inst ')
-# newest Juniper release on GitHub (works when the project is public)
-newest=$(python3 - <<'PYEOF'
-import json, re, sys, urllib.request
+# newest Juniper release on GitHub (only works when the project is public)
+juniper=$(python3 - 2>>"$LOG" <<'PYEOF'
+import json, re, sys, urllib.error, urllib.request
 sys.path.insert(0, "/usr/local/lib/juniper")
 import juniper_updates as u
 repo = "F4rmboy54321/juniper-os"
@@ -26,7 +52,13 @@ try:
                                  headers={"Accept": "application/vnd.github+json",
                                           "User-Agent": "juniper-update-check"})
     releases = json.load(urllib.request.urlopen(req, timeout=20))
-except Exception:
+except urllib.error.HTTPError as e:
+    why = "the Juniper project on GitHub is private" if e.code == 404 else f"GitHub answered {e.code}"
+    print(f"||Couldn't check for new Juniper versions ({why}).")
+    sys.exit(0)
+except Exception as e:
+    print(f"||Couldn't check for new Juniper versions (couldn't reach GitHub).")
+    print(f"github: {e}", file=sys.stderr)
     sys.exit(0)
 best = None
 for r in releases:
@@ -36,12 +68,14 @@ for r in releases:
     ver = re.sub(r"^v", "", tag).replace("-", " ")
     if u.is_newer(ver) and (best is None or u.version_key(ver) > u.version_key(best[1])):
         best = (tag, ver)
-if best:
-    print(f"{best[0]}|{best[1]}")
+print(f"{best[0]}|{best[1]}|" if best else "||")
 PYEOF
 )
+jtag=$(echo "$juniper" | cut -d'|' -f1); jver=$(echo "$juniper" | cut -d'|' -f2); jerr=$(echo "$juniper" | cut -d'|' -f3-)
+[ -n "$jerr" ] && echo "juniper: $jerr" >> "$LOG"
 tmp=$(mktemp /var/lib/juniper/.status.XXXXXX)
-printf 'checked=%s\napt=%s\njuniper=%s\njuniper_tag=%s\nerror=%s\n' \
-    "$(date +%s)" "$apt" "${newest#*|}" "${newest%%|*}" "$err" > "$tmp"
+printf 'checked=%s\napt=%s\njuniper=%s\njuniper_tag=%s\nerror=%s\njuniper_error=%s\n' \
+    "$(date +%s)" "$apt" "$jver" "$jtag" "$err" "$jerr" > "$tmp"
 chmod 644 "$tmp"
 mv "$tmp" /var/lib/juniper/update-status
+chmod 644 "$LOG"

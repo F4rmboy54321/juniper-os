@@ -93,7 +93,7 @@ pkgs_core=(
     gtk2-engines-pixbuf dialog
 )
 pkgs_device=(
-    xserver-xorg-core xserver-xorg-input-libinput xinit polkitd policykit-1
+    xserver-xorg-core xserver-xorg-input-libinput xinit polkitd pkexec
     lightdm slick-greeter lightdm-gtk-greeter light-locker mate-polkit
     network-manager network-manager-gnome bluez blueman rfkill
     wpasupplicant wireless-regdb iw

@@ -21,7 +21,7 @@ FREQUENCIES = [("24", "Every day"), ("72", "Every 3 days"), ("168", "Every week"
 
 def read_status():
     """{checked (epoch or 0), apt (count), juniper (newer version or ''), error}"""
-    s = {"checked": 0, "apt": 0, "juniper": "", "juniper_tag": "", "error": ""}
+    s = {"checked": 0, "apt": 0, "juniper": "", "juniper_tag": "", "error": "", "juniper_error": ""}
     try:
         for line in open(STATUS):
             k, _, v = line.strip().partition("=")

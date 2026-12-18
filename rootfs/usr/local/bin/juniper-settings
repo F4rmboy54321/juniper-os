@@ -1204,8 +1204,8 @@ def run_gui(argv):
             status.show()
 
             def done(code):
-                status.set_text("Removed." if code == 0 else "" if code in (126, 127)
-                                else "Couldn't remove it. Please try again.")
+                status.set_text("Removed." if code == 0 else apps.permission_problem(code)
+                                or "Couldn't remove it. Please try again.")
                 rebuild()
 
             ui.background(lambda: apps.run_admin(["wine-remove"], lambda *_: None), done)
@@ -1267,6 +1267,9 @@ def run_gui(argv):
             elif st["apt"]:
                 title.set_text(f"{st['apt']} updates are available" if st["apt"] > 1 else "1 update is available")
                 icon.set_from_icon_name("software-update-available", Gtk.IconSize.DIALOG)
+            elif st["error"]:
+                title.set_text("Couldn't check for updates")
+                icon.set_from_icon_name("dialog-warning", Gtk.IconSize.DIALOG)
             elif st["checked"]:
                 title.set_text("You're up to date")
                 icon.set_from_icon_name("system-software-update", Gtk.IconSize.DIALOG)
@@ -1274,8 +1277,14 @@ def run_gui(argv):
                 title.set_text("Juniper hasn't looked for updates yet")
             text = f"Last checked: {upd.describe_time(st['checked'])}"
             if st["error"]:
-                text += f". {st['error']}"
+                text = f"{st['error']}\n{text}"
+            if state.get("note"):
+                text = f"{state.pop('note')}\n{text}"
             sub.set_text(text)
+            jlabel.set_text(st["juniper_error"])
+            jlabel.set_visible(bool(st["juniper_error"]))
+            details.set_visible(bool(st["error"] or st["juniper_error"])
+                                and os.path.exists("/var/log/juniper-update.log"))
 
         def busy(on, text=""):
             state["busy"] = on
@@ -1302,17 +1311,28 @@ def run_gui(argv):
             GLib.idle_add(ui_update)
 
         def check(*_):
+            if not shutil.which("pkexec"):
+                state["note"] = apps.permission_problem(apps.NO_PKEXEC)
+                show_status()
+                return
             busy(True, "Checking for updates…")
-            ui.background(lambda: run(["pkexec", "/usr/local/bin/juniper-update-check"], 600)[0],
-                          lambda _c: (busy(False), show_status()))
+
+            def done(code):
+                busy(False)
+                if code != 0:
+                    state["note"] = apps.permission_problem(code) or "The update check stopped unexpectedly."
+                show_status()
+
+            ui.background(lambda: run(["pkexec", "/usr/local/bin/juniper-update-check"], 600)[0], done)
 
         def install(*_):
             busy(True, "Installing updates…")
             sub.set_text("This can take a while. You can keep using your device.")
             ui.background(lambda: apps.run_admin(["upgrade"], progress),
                           lambda c: (busy(False), show_status(),
-                                     c not in (0, 126, 127) and sub.set_text("Some updates couldn't be "
-                                                                             "installed. Try again later.")))
+                                     c != 0 and sub.set_text(apps.permission_problem(c) or
+                                                             "Some updates couldn't be installed. "
+                                                             "Try again later.")))
 
         def get_juniper(*_):
             st = upd.read_status()
@@ -1328,9 +1348,11 @@ def run_gui(argv):
                     for w in (check_btn, install_btn, juniper_btn):
                         w.hide()
                     restart_btn.show()
-                elif code not in (126, 127):
-                    sub.set_text("Couldn't download the new version. Check your internet connection "
-                                 "and try again.")
+                elif apps.permission_problem(code):
+                    sub.set_text(apps.permission_problem(code))
+                else:
+                    sub.set_text("Couldn't download or install the new version. Check your internet "
+                                 "connection and try again.")
 
             ui.background(lambda: apps.run_admin(["juniper-update", st["juniper_tag"]], progress), done)
 
@@ -1339,6 +1361,16 @@ def run_gui(argv):
         juniper_btn.connect("clicked", get_juniper)
         restart_btn.connect("clicked", lambda *_: subprocess.Popen(["xfce4-session-logout", "--reboot"]))
 
+        jlabel = label("", "juniper-dim", wrap=True)
+        jlabel.set_no_show_all(True)
+        tb.pack_start(jlabel, False, False, 0)
+        details = Gtk.Button(label="Show details")
+        details.set_relief(Gtk.ReliefStyle.NONE)
+        details.set_halign(Gtk.Align.START)
+        details.set_no_show_all(True)
+        details.connect("clicked", lambda *_: subprocess.Popen(["mousepad", "/var/log/juniper-update.log"],
+                                                               start_new_session=True))
+        tb.pack_start(details, False, False, 0)
         content.pack_start(top, False, False, 0)
         content.pack_start(bar, False, False, 0)
         content.pack_start(progress_text, False, False, 0)
@@ -1411,10 +1443,12 @@ def run_gui(argv):
                 if code == 0:
                     status.set_text(done_text)
                     signout.show()
-                elif code not in (126, 127):
-                    status.set_text("Couldn't change it. Please try again.")
+                elif not shutil.which("pkexec"):
+                    status.set_text(apps.permission_problem(apps.NO_PKEXEC))
+                elif code in (126, 127):
+                    status.set_text(apps.permission_problem(code))
                 else:
-                    status.set_text("")
+                    status.set_text("Couldn't change it. Please try again.")
                 status.show()
 
             status.set_text("Working on it… (this can take a minute)")

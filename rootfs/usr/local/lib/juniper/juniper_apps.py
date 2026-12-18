@@ -6,6 +6,19 @@ import shutil
 import subprocess
 
 WINE_DOWNLOAD = "about 650 MB"
+NO_PKEXEC = 125         # run_admin() result when the permission tool is missing
+
+
+def permission_problem(code):
+    """Explain a pkexec failure in plain words, or None if it wasn't one."""
+    if code == NO_PKEXEC:
+        return ("Juniper is missing a part it needs for this (pkexec). Open Terminal and run: "
+                "sudo apt install pkexec")
+    if code == 126:
+        return "The password window was closed, so nothing was changed."
+    if code == 127:
+        return "Juniper didn't get permission (wrong password?), so nothing was changed."
+    return None
 WINE_SPACE = "about 1.7 GB"
 
 
@@ -24,6 +37,8 @@ def run_admin(args, on_progress, as_root=False):
     (126/127 = the password prompt was cancelled)."""
     cmd = ["/usr/local/bin/juniper-admin", *args]
     if not as_root and os.geteuid() != 0:
+        if not shutil.which("pkexec"):
+            return NO_PKEXEC
         cmd = ["pkexec"] + cmd
     try:
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

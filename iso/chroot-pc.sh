@@ -106,6 +106,8 @@ polkit.addRule(function(action, subject) {
 EOF2
 
 # ---- tidy up
+# don't keep the build machine's network settings (NetworkManager fills this in)
+printf '# Filled in by NetworkManager when you connect to a network\n' > /etc/resolv.conf
 update-initramfs -u -k all
 apt-get clean
 rm -rf /var/lib/apt/lists/* /var/cache/apt/*.bin
