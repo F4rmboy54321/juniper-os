@@ -87,6 +87,7 @@ pkgs_core=(
     xfce4-docklike-plugin xfce4-genmon-plugin xfce4-notifyd
     xfce4-screenshooter xfce4-taskmanager mousepad ristretto xarchiver
     dbus-x11 x11-xserver-utils x11-utils xinput xdotool libnotify-bin pulseaudio-utils
+    libglib2.0-bin xdg-user-dirs
     papirus-icon-theme fonts-inter fonts-noto-color-emoji fonts-dejavu-core
     python3 python3-gi gir1.2-gtk-3.0 librsvg2-common librsvg2-bin pavucontrol
     gtk2-engines-pixbuf dialog
@@ -95,12 +96,18 @@ pkgs_device=(
     xserver-xorg-core xserver-xorg-input-libinput xinit polkitd policykit-1
     lightdm slick-greeter lightdm-gtk-greeter light-locker mate-polkit
     network-manager network-manager-gnome bluez blueman rfkill
-    pipewire-pulse wireplumber systemd-timesyncd brightnessctl locales
+    wpasupplicant wireless-regdb iw
+    pipewire-pulse wireplumber pipewire-alsa libspa-0.2-bluetooth
+    systemd-timesyncd brightnessctl locales
     xfce4-power-manager power-profiles-daemon
 )
 pkgs_orange=(python3-libgpiod gpiod)
 # Windows program support (Wine) is not installed here: it's offered in
 # first-boot setup, in Settings > Apps, and when you open an .exe file.
+
+# NOTE: packages are installed without their "recommended" extras to keep
+# Juniper small, so anything a feature really needs must be listed above
+# (for example wpasupplicant, without which Wi-Fi can't work).
 
 # A package counts only if apt can actually install it (not just knows the name)
 available() {

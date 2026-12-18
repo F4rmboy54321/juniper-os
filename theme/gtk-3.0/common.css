@@ -187,3 +187,21 @@ entry selection:focus, label selection:focus {
   background-size: 18px 3px;
 }
 .xfce4-panel button.group label.window_count { font-size: 0; }
+
+/* ---- hover tips (tooltips): the base theme forces light text with a ----
+   ---- shadow, which is hard to read on Juniper's light tips          ---- */
+tooltip, tooltip.background, .tooltip {
+  background-color: @j_menu;
+  color: @j_fg;
+  border: 1px solid @j_border_strong;
+  border-radius: 6px;
+  padding: 6px 10px;
+  text-shadow: none;
+  box-shadow: none;
+}
+tooltip *, tooltip label, .tooltip * {
+  color: @j_fg;
+  text-shadow: none;
+  -gtk-icon-shadow: none;
+  background-color: transparent;
+}

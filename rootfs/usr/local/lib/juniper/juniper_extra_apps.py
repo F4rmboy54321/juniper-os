@@ -30,9 +30,18 @@ APPS = [
      500, "flatpak", "com.spotify.Client", "com.spotify.Client", ("amd64",)),
     ("vlc", "VLC media player", "Plays almost any video or music file",
      120, "apt", ["vlc"], "vlc", ("amd64", "arm64")),
-    ("libreoffice", "LibreOffice", "Documents, spreadsheets and slides; opens Word, Excel and PowerPoint files",
-     650, "apt", ["libreoffice-writer", "libreoffice-calc", "libreoffice-impress", "libreoffice-gtk3"],
-     "libreoffice-main", ("amd64", "arm64")),
+    ("lo-writer", "LibreOffice Writer", "Write letters, reports and other documents (opens Word files)",
+     60, "apt", ["libreoffice-writer", "libreoffice-gtk3"], "libreoffice-writer", ("amd64", "arm64")),
+    ("lo-calc", "LibreOffice Calc", "Spreadsheets and charts (opens Excel files)",
+     60, "apt", ["libreoffice-calc", "libreoffice-gtk3"], "libreoffice-calc", ("amd64", "arm64")),
+    ("lo-impress", "LibreOffice Impress", "Slide shows and presentations (opens PowerPoint files)",
+     40, "apt", ["libreoffice-impress", "libreoffice-gtk3"], "libreoffice-impress", ("amd64", "arm64")),
+    ("lo-draw", "LibreOffice Draw", "Drawings, diagrams, flowcharts and simple PDF editing",
+     30, "apt", ["libreoffice-draw", "libreoffice-gtk3"], "libreoffice-draw", ("amd64", "arm64")),
+    ("lo-base", "LibreOffice Base", "Databases, forms and reports (like Microsoft Access)",
+     40, "apt", ["libreoffice-base", "libreoffice-gtk3"], "libreoffice-base", ("amd64", "arm64")),
+    ("lo-math", "LibreOffice Math", "Write math formulas for documents",
+     15, "apt", ["libreoffice-math", "libreoffice-gtk3"], "libreoffice-math", ("amd64", "arm64")),
     ("thunderbird", "Thunderbird", "Email and calendar",
      250, "apt", ["thunderbird"], "thunderbird", ("amd64", "arm64")),
     ("gimp", "GIMP", "Edit photos and make images",
@@ -52,10 +61,25 @@ APPS = [
 ]
 
 
+# Parts several apps share, counted once: (name, size in MB)
+SHARED = {"libreoffice": ("LibreOffice's shared parts", 400)}
+
+
 def available_apps():
     """The apps that can run on this device, as dicts."""
     keys = ("id", "name", "description", "size", "kind", "source", "icon", "arches")
-    return [dict(zip(keys, a)) for a in APPS if ARCH in a[7]]
+    apps = []
+    for a in APPS:
+        if ARCH in a[7]:
+            d = dict(zip(keys, a))
+            d["shared"] = "libreoffice" if d["id"].startswith("lo-") else None
+            apps.append(d)
+    return apps
+
+
+def total_size(apps):
+    """Disk space for these apps, counting shared parts once (MB)."""
+    return sum(a["size"] for a in apps) + sum(SHARED[g][1] for g in {a["shared"] for a in apps if a["shared"]})
 
 
 def format_size(mb):

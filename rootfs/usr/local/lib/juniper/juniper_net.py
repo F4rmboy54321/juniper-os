@@ -5,9 +5,12 @@ works the same in the taskbar popup, in Settings and in first-boot setup.
 Every function is safe to call when the tool or the hardware is missing.
 """
 
+import glob
+import os
 import re
 import shutil
 import subprocess
+import time
 
 
 def _run(args, timeout=25):
@@ -89,25 +92,71 @@ def known_wifi():
     return names
 
 
+def _list_wifi():
+    code, out, _ = _run(["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi",
+                         "list", "--rescan", "no"], 15)
+    return out if code == 0 else ""
+
+
 def wifi_networks(rescan=False):
     """Visible Wi-Fi networks, the connected one first, then strongest first:
-    [{ssid, signal (0-100), secure, active, known}]"""
-    code, out, _ = _run(["nmcli", "-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "device", "wifi",
-                         "list", "--rescan", "yes" if rescan else "auto"], 30)
-    if code != 0:
-        return []
+    [{ssid, signal (0-100), secure, active, known}]
+    With rescan=True (or when nothing is known yet) it asks the Wi-Fi card to
+    look again and waits a few seconds for the answers to come in."""
+    out = "" if rescan else _list_wifi()
+    if not out.strip():
+        _run(["nmcli", "device", "wifi", "rescan"], 10)    # may be refused if a scan just ran
+        for _ in range(8):
+            time.sleep(1)
+            out = _list_wifi()
+            if out.strip():
+                time.sleep(1)                             # let the rest of the list arrive
+                out = _list_wifi() or out
+                break
     known = known_wifi()
     best = {}
     for line in out.splitlines():
         f = _fields(line)
         if len(f) < 4 or not f[1]:
             continue                     # hidden networks have no name
-        net = {"ssid": f[1], "signal": int(f[2] or 0), "active": f[0].strip() == "*",
+        try:
+            signal = int(f[2] or 0)
+        except ValueError:
+            signal = 0
+        net = {"ssid": f[1], "signal": signal, "active": f[0].strip() == "*",
                "secure": f[3] not in ("", "--"), "known": f[1] in known}
         old = best.get(net["ssid"])
         if old is None or net["active"] or (net["signal"] > old["signal"] and not old["active"]):
             best[net["ssid"]] = net
     return sorted(best.values(), key=lambda n: (not n["active"], -n["signal"]))
+
+
+def rfkill(kind="wlan"):
+    """(turned off in software, turned off by a key/switch) for 'wlan' or 'bluetooth'."""
+    soft = hard = False
+    for dev in glob.glob("/sys/class/rfkill/rfkill*"):
+        try:
+            if open(f"{dev}/type").read().strip() != kind:
+                continue
+            soft = soft or open(f"{dev}/soft").read().strip() == "1"
+            hard = hard or open(f"{dev}/hard").read().strip() == "1"
+        except OSError:
+            pass
+    return soft, hard
+
+
+def wifi_problem(dev):
+    """A sentence explaining why Wi-Fi can't be used right now, or None."""
+    _soft, hard = rfkill("wlan")
+    if hard:
+        return ("Wi-Fi is turned off by a key or switch on this device (airplane mode). "
+                "Press the airplane or Wi-Fi key, then try again.")
+    if dev and dev["state"].startswith("unavailable"):
+        if not os.path.exists("/usr/sbin/wpa_supplicant") and not os.path.exists("/sbin/wpa_supplicant"):
+            return ("A part Juniper needs for Wi-Fi is missing (wpasupplicant). Connect a network "
+                    "cable and run: sudo apt install wpasupplicant")
+        return "Wi-Fi isn't ready yet. Wait a moment, or restart the device if this keeps happening."
+    return None
 
 
 def active_wifi():
@@ -176,6 +225,17 @@ def bt_available():
 def bt_powered():
     code, out, _ = _run(["bluetoothctl", "show"], 5)
     return code == 0 and re.search(r"Powered:\s*yes", out) is not None
+
+
+def bt_problem():
+    _soft, hard = rfkill("bluetooth")
+    if hard:
+        return ("Bluetooth is turned off by a key or switch on this device (airplane mode). "
+                "Press the airplane key, then try again.")
+    has_adapter = os.path.isdir("/sys/class/bluetooth") and os.listdir("/sys/class/bluetooth")
+    if has_adapter and subprocess.run(["systemctl", "is-active", "--quiet", "bluetooth"]).returncode != 0:
+        return "The Bluetooth service isn't running. Restart the device and try again."
+    return None
 
 
 def bt_set_power(on):

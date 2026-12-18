@@ -171,7 +171,9 @@ class WifiPanel(Gtk.Box):
                 return None
             dev = net.wifi_device()
             on = net.wifi_enabled()
-            return dev, on, (net.wifi_networks(rescan) if dev and on else [])
+            problem = net.wifi_problem(dev) if dev else None
+            nets = net.wifi_networks(rescan) if dev and on and not problem else []
+            return dev, on, nets, problem
 
         background(work, self.show_networks)
 
@@ -185,7 +187,7 @@ class WifiPanel(Gtk.Box):
             self.refresh_btn.set_visible(False)
             self.set_status("Wi-Fi settings aren't available on this device.")
             return
-        dev, on, nets = result
+        dev, on, nets, problem = result
         self.switch.handler_block(self.switch_handler)
         self.switch.set_active(on)
         self.switch.handler_unblock(self.switch_handler)
@@ -194,10 +196,13 @@ class WifiPanel(Gtk.Box):
         if dev is None:
             self.set_status("No Wi-Fi adapter was found.")
             return
+        if problem:
+            self.set_status(problem, error=True)
+            return
         if not on:
             self.set_status("Wi-Fi is turned off.")
             return
-        self.set_status("" if nets else "No networks found nearby.")
+        self.set_status("" if nets else "No networks found nearby. Press \u21bb to look again.")
         for n in nets[: self.max_rows] if self.max_rows else nets:
             self.list.add(self.make_row(n))
         self.list.show_all()
@@ -368,7 +373,7 @@ class BluetoothPanel(Gtk.Box):
 
         def work():
             if not net.bt_available():
-                return None
+                return net.bt_problem() or None
             on = net.bt_powered()
             return on, (net.bt_devices() if on else [])
 
@@ -378,10 +383,11 @@ class BluetoothPanel(Gtk.Box):
         self.spinner.stop()
         for child in self.list.get_children():
             self.list.remove(child)
-        if result is None or isinstance(result, Exception):
+        if result is None or isinstance(result, (Exception, str)):
             self.switch.set_visible(False)
             self.add_btn.set_visible(False)
-            self.set_status("No Bluetooth adapter was found.")
+            self.set_status(result if isinstance(result, str) else "No Bluetooth adapter was found.",
+                            error=isinstance(result, str))
             return
         on, devs = result
         self.switch.handler_block(self.switch_handler)
@@ -598,7 +604,11 @@ class AppPicker(Gtk.Box):
             text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
             name = Gtk.Box(spacing=8)
             name.pack_start(_label(app["name"]), False, False, 0)
-            size = _label("Installed" if done else extra.format_size(app["size"]), "j-dim")
+            size_text = extra.format_size(app["size"])
+            if app.get("shared"):
+                name_, mb = extra.SHARED[app["shared"]]
+                size_text += f" (+ {extra.format_size(mb)} shared by LibreOffice apps, counted once)"
+            size = _label("Installed" if done else size_text, "j-dim")
             name.pack_start(size, False, False, 0)
             text.pack_start(name, False, False, 0)
             text.pack_start(_label(app["description"], "j-dim"), False, False, 0)
@@ -619,7 +629,7 @@ class AppPicker(Gtk.Box):
     def update(self):
         chosen = [a for aid, (c, a) in self.checks.items() if c.get_active()]
         if chosen:
-            total = sum(a["size"] for a in chosen)
+            total = self.extra.total_size(chosen)
             self.summary.set_text(f"{len(chosen)} selected, about {self.extra.format_size(total)}")
         else:
             self.summary.set_text("Nothing selected")

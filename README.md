@@ -124,7 +124,7 @@ Turn the phone sideways (landscape) for the best view.
 - **0.3**: new taskbar, quick settings, new Start menu with search tabs,
   Connections, Display, Cursor controls and Language & region settings, text
   size, Wi-Fi in first-boot setup, Windows programs, Secure Boot, laptop battery
-- **0.4** (now): Settings Home page and top search bar, Power & battery, Apps and
+- **0.4** (now, 0.4.2): Settings Home page and top search bar, Power & battery, Apps and
   Updates pages, battery percentage on the taskbar, scroll direction choice,
   Windows programs added only when wanted, mouse/touchpad and extra apps in
   first-boot setup
