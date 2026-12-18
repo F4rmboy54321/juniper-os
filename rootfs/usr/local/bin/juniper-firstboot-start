@@ -15,6 +15,22 @@ while [ $i -lt 40 ]; do
     i=$((i + 1)); sleep 0.5
 done
 udevadm settle --timeout=15 2>/dev/null
+# Many laptops first show a basic start-up screen driver (simpledrm) and swap in
+# the real one (Intel, AMD, NVIDIA) a few seconds later. Starting the setup
+# screen before the swap makes it crash, so wait (up to 20 s) for the real one.
+real_driver() {
+    for d in /sys/class/drm/card*/device/driver; do
+        [ -e "$d" ] || continue
+        case "$(basename "$(readlink -f "$d")")" in
+            simple-framebuffer|simpledrm|efi-framebuffer|vesa-framebuffer) ;;
+            *) return 0 ;;
+        esac
+    done
+    return 1
+}
+i=0
+while ! real_driver && [ $i -lt 40 ]; do i=$((i + 1)); sleep 0.5; done
+for d in /sys/class/drm/card*/device/driver; do echo "graphics: $d -> $(readlink -f "$d")"; done
 ls -l /dev/dri /dev/fb* 2>/dev/null
 for try in 1 2 3; do
     [ -e "$FLAG" ] || exit 0
