@@ -31,8 +31,9 @@ A lightweight, Windows 11-style desktop built on Debian 13, in two editions:
   **Power & battery** (power mode, energy saver, screen and sleep times, lid and
   power button), **Apps** (Windows programs, recommended apps, default and
   startup apps), Language & region (language, formats, time zone, clock,
-  keyboard), **Updates** (check now, last checked, automatic checks every day,
-  week, month or your own schedule), About
+  keyboard), **Updates & drivers** (check now, last checked, automatic checks every day,
+  week, month or your own schedule; a Drivers tab for Wi-Fi, Ethernet,
+  Bluetooth, graphics and sound), About
 - Light and dark mode, accent colors (blue, orange, green, purple)
 - **First-boot setup**: mouse and touchpad, optional Wi-Fi, time zone, your name,
   username, password, device name, Windows programs (add now or later) and
@@ -107,9 +108,9 @@ Turn the phone sideways (landscape) for the best view.
 | `iso/` | .iso builder, start-up menu (`grub.cfg`) and installer settings (`calamares/`) |
 | `theme/` | Theme sources, accent colors, window buttons and artwork generators |
 | `rootfs/` | Files copied onto the system: settings, apps, icons, wallpapers |
-| `rootfs/usr/local/bin/juniper-settings` | The Settings app |
-| `rootfs/usr/local/bin/juniper-start-menu` | The Start menu |
-| `rootfs/usr/local/bin/juniper-flyout` | Network and sound quick settings |
+| `rootfs/usr/local/lib/juniper/juniper_settings_main.py` | The Settings app (`juniper-settings` starts it) |
+| `rootfs/usr/local/lib/juniper/juniper_start_menu_main.py` | The Start menu |
+| `rootfs/usr/local/lib/juniper/juniper_flyout_main.py` | Network and sound quick settings |
 | `rootfs/usr/local/lib/juniper/` | Shared code: Wi-Fi, Bluetooth, sound, settings search |
 | `rootfs/usr/local/bin/juniper-firstboot` | First-boot setup (try: `juniper-firstboot --test`) |
 | `rootfs/usr/local/bin/juniper-button*` | Front button service and pin finder |
@@ -124,7 +125,7 @@ Turn the phone sideways (landscape) for the best view.
 - **0.3**: new taskbar, quick settings, new Start menu with search tabs,
   Connections, Display, Cursor controls and Language & region settings, text
   size, Wi-Fi in first-boot setup, Windows programs, Secure Boot, laptop battery
-- **0.4** (now, 0.4.3): Settings Home page and top search bar, Power & battery, Apps and
+- **0.4** (now, 0.4.4): Settings Home page and top search bar, Power & battery, Apps and
   Updates pages, battery percentage on the taskbar, scroll direction choice,
   Windows programs added only when wanted, mouse/touchpad and extra apps in
   first-boot setup

@@ -1,0 +1,4 @@
+# Juniper: compressed swap in memory (zram)
+ALGO=zstd
+PERCENT=50
+PRIORITY=100

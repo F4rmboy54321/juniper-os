@@ -1,5 +1,5 @@
 Command=juniper-panel-status network
 UseLabel=0
 Text=
-UpdatePeriod=5000
+UpdatePeriod=10000
 Font=Inter 9

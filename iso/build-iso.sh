@@ -54,7 +54,8 @@ say "Packing the system (this takes a while)"
 cp "$(ls -1 "$ROOT"/boot/vmlinuz-* | sort -V | tail -1)" "$ISO/live/vmlinuz"
 cp "$(ls -1 "$ROOT"/boot/initrd.img-* | sort -V | tail -1)" "$ISO/live/initrd.img"
 # keep the empty proc/sys/dev/run/tmp folders: Linux needs them to start
-mksquashfs "$ROOT" "$ISO/live/filesystem.squashfs" -noappend -comp xz -b 1M \
+# zstd unpacks several times faster than xz, so the live USB feels much quicker
+mksquashfs "$ROOT" "$ISO/live/filesystem.squashfs" -noappend -comp zstd -Xcompression-level 19 -b 1M \
     -wildcards -e 'proc/*' 'sys/*' 'dev/*' 'run/*' 'tmp/*' 'var/tmp/*' 
 du -sh "$ISO/live/filesystem.squashfs"
 

@@ -25,6 +25,15 @@ list.j-list, .j-list { background-color: transparent; }
 .j-list row:selected { background-color: @j_hover; color: @j_fg; }
 .j-list row:selected label { color: @j_fg; }
 button.j-icon-button { padding: 4px; min-width: 24px; min-height: 24px; }
+.js-tabs button {
+  border-radius: 99px; padding: 3px 16px; margin-right: 6px;
+  background-image: none; background-color: transparent; border: 1px solid @j_border;
+}
+.js-tabs button:checked {
+  background-image: none; background-color: @j_accent; color: @j_accent_fg; border-color: @j_accent;
+}
+.js-tabs button:checked label { color: @j_accent_fg; }
+.js-tabs button:hover:not(:checked) { background-color: @j_hover; }
 entry.js-settings-search { border-radius: 99px; padding: 4px 14px; min-height: 26px; }
 .js-settings-top { border-bottom: 1px solid @j_border; }
 """

@@ -87,6 +87,7 @@ pkgs_core=(
     xfce4-docklike-plugin xfce4-genmon-plugin xfce4-notifyd
     xfce4-screenshooter xfce4-taskmanager mousepad ristretto xarchiver
     dbus-x11 x11-xserver-utils x11-utils xinput xdotool libnotify-bin pulseaudio-utils
+    pciutils usbutils
     libglib2.0-bin xdg-user-dirs
     papirus-icon-theme fonts-inter fonts-noto-color-emoji fonts-dejavu-core
     python3 python3-gi gir1.2-gtk-3.0 librsvg2-common librsvg2-bin pavucontrol
@@ -98,7 +99,7 @@ pkgs_device=(
     network-manager network-manager-gnome bluez blueman rfkill
     wpasupplicant wireless-regdb iw
     pipewire-pulse wireplumber pipewire-alsa libspa-0.2-bluetooth
-    systemd-timesyncd brightnessctl locales
+    systemd-timesyncd brightnessctl locales zram-tools
     xfce4-power-manager power-profiles-daemon
 )
 pkgs_orange=(python3-libgpiod gpiod)
@@ -149,6 +150,8 @@ fi
 say "Installing Juniper files"
 cp -r --no-preserve=ownership "$HERE/rootfs/." /
 chmod 755 /usr/local/bin/juniper-*
+# prepare Juniper's Python code once, so apps don't redo it at every start
+python3 -m compileall -q /usr/local/lib/juniper >/dev/null 2>&1 || true
 
 # Settings apps that now live inside Juniper Settings are hidden from Start
 # (they still work). Keep their real entry so icons and "Open with" still work.
@@ -235,6 +238,10 @@ if [ "$MODE" != phone ]; then
     # Wi-Fi, Bluetooth and the clock can be changed from Settings
     for g in netdev bluetooth; do getent group "$g" >/dev/null && [ -n "$TARGET_USER" ] && usermod -aG "$g" "$TARGET_USER"; done
     systemctl enable systemd-timesyncd 2>/dev/null || true
+    # speed: compressed swap in memory, and no second background update check
+    # at start-up (Settings > Updates & drivers does this)
+    systemctl enable zramswap 2>/dev/null || true
+    systemctl disable apt-daily.timer apt-daily-upgrade.timer 2>/dev/null || true
 
     # Pictures for the login screen
     BG=/usr/share/backgrounds/juniper

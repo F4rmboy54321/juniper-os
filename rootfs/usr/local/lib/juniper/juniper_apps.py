@@ -31,7 +31,7 @@ def wine_installed():
     return shutil.which("wine") is not None
 
 
-def run_admin(args, on_progress, as_root=False):
+def run_admin(args, on_progress, as_root=False, info=None):
     """Run `juniper-admin ARGS` (through pkexec unless already root) and report
     progress: on_progress(fraction 0..1, text). Returns the exit code
     (126/127 = the password prompt was cancelled)."""
@@ -53,4 +53,6 @@ def run_admin(args, on_progress, as_root=False):
             on_progress(0.60 + float(parts[2]) / 100 * 0.40, "Installing… " + parts[3])
         elif parts[0] == "status" and len(parts) >= 2:
             on_progress(None, parts[1])
+        elif parts[0] == "result" and len(parts) >= 2 and info is not None:
+            info["result"] = parts[1]
     return proc.wait()

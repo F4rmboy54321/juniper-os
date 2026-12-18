@@ -2,7 +2,9 @@
 # Show or hide the Start menu (Start button, Windows key).
 # The menu keeps running after login so it opens instantly.
 pidfile="${XDG_RUNTIME_DIR:-/tmp/juniper-$(id -u)}/juniper-start-menu.pid"
-if [ -f "$pidfile" ] && kill -USR1 "$(cat "$pidfile")" 2>/dev/null; then
+if [ -f "$pidfile" ] && kill -0 "$(cat "$pidfile")" 2>/dev/null; then
+    # already running: show/hide it (but the login-time start does nothing)
+    [ "$1" = --background ] || kill -USR1 "$(cat "$pidfile")"
     exit 0
 fi
 case "$1" in

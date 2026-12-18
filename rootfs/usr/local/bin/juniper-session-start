@@ -3,7 +3,7 @@
 # 1. Theme and wallpaper (first login), lock time, display and mouse settings.
 juniper-settings --login
 # 2. The Start menu waits in the background so it opens instantly.
-(sleep 2; juniper-start --background) &   # after the window effects have started
+(sleep 4; nice -n 5 juniper-start --background) &   # after the desktop has settled
 # 3. Mouse and touchpad settings for devices that are plugged in later.
 juniper-input-watch &
 # 4. Energy saver (turns itself on at the battery level chosen in Settings)

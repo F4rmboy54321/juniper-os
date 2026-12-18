@@ -7,6 +7,9 @@
 #   juniper-admin juniper-update TAG install a new Juniper version (e.g. v0.4-beta)
 #   juniper-admin wine               add Windows program support
 #   juniper-admin wine-remove        remove Windows program support
+#   juniper-admin drivers [--nonfree] PKG...  install or update driver/firmware
+#                                    packages (only ones juniper_drivers.py allows)
+#   juniper-admin install-deb FILE   install a driver or app package file (.deb)
 #   juniper-admin apps ID...         install extra recommended apps (see
 #                                    /usr/local/lib/juniper/juniper_extra_apps.py)
 set -eu
@@ -62,11 +65,44 @@ case "$action" in
     wine-remove)
         $APT purge wine wine64 wine32:i386 fonts-wine libwine libwine:i386 || true
         $APT autoremove --purge ;;
+    drivers)
+        shift
+        nonfree=no
+        [ "${1:-}" = --nonfree ] && { nonfree=yes; shift; }
+        [ $# -gt 0 ] || { echo "no packages given" >&2; exit 2; }
+        allowed=$(python3 /usr/local/lib/juniper/juniper_drivers.py allowed)
+        for p in "$@"; do
+            echo "$allowed" | grep -qx "$p" || { echo "not a driver package: $p" >&2; exit 2; }
+        done
+        if [ "$nonfree" = yes ] && ! grep -Eq '^deb .* non-free( |$)' /etc/apt/sources.list; then
+            echo "status:Turning on Debian's non-free drivers"
+            sed -i -E '/^deb /{/ non-free( |$)/!s/ non-free-firmware/ non-free non-free-firmware/}' /etc/apt/sources.list
+        fi
+        echo "status:Getting the latest driver lists"
+        apt-get update -q
+        # only packages Debian has (names differ a little between versions)
+        want=""
+        for p in "$@"; do
+            apt-cache policy "$p" 2>/dev/null | grep -q 'Candidate: [^(]' && want="$want $p"
+        done
+        before=$(dpkg-query -W -f='${Package} ${Version}\n' $want 2>/dev/null | sort)
+        echo "status:Installing driver updates"
+        # shellcheck disable=SC2086
+        $APT install $want
+        after=$(dpkg-query -W -f='${Package} ${Version}\n' $want 2>/dev/null | sort)
+        if [ "$before" = "$after" ]; then echo "result:unchanged"; else echo "result:changed"; fi ;;
+    install-deb)
+        case "$arg" in *.deb) ;; *) echo "not a .deb file: $arg" >&2; exit 2 ;; esac
+        [ -f "$arg" ] || { echo "file not found: $arg" >&2; exit 2; }
+        echo "status:Installing $(basename "$arg")"
+        apt-get update -q || true
+        $APT install "$(realpath "$arg")"
+        echo "result:changed" ;;
     apps)
         shift
         for id in "$@"; do
             echo "$id" | grep -Eq '^[a-z0-9-]+$' || { echo "bad app name: $id" >&2; exit 2; }
         done
         exec python3 /usr/local/lib/juniper/juniper_extra_apps.py install "$@" ;;
-    *) sed -n '2,11p' "$0"; exit 2 ;;
+    *) sed -n '2,14p' "$0"; exit 2 ;;
 esac
