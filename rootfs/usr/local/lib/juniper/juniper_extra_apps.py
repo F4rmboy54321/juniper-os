@@ -61,6 +61,30 @@ APPS = [
 ]
 
 
+# Extra packages some apps need that Debian doesn't list as requirements.
+# Steam's own launcher checks for these 32-bit libraries (from Debian's Steam
+# guide and Steam's dependency list); without them it says libraries are missing.
+EXTRA_DEPS = {
+    "steam": ["steam-devices", "fonts-liberation", "libvulkan1", "mesa-vulkan-drivers",
+              "libc6:i386", "libgl1:i386", "libgl1-mesa-dri:i386", "libglx-mesa0:i386",
+              "libegl1:i386", "libgbm1:i386", "libvulkan1:i386", "mesa-vulkan-drivers:i386",
+              "libva2:i386", "libva-x11-2:i386", "libxtst6:i386", "libxrandr2:i386",
+              "libxinerama1:i386", "libxss1:i386", "libxcomposite1:i386", "libxcursor1:i386",
+              "libxi6:i386", "libnss3:i386", "libdbus-1-3:i386", "libpulse0:i386",
+              "libasound2t64:i386", "libasound2-plugins:i386", "libsdl2-2.0-0:i386",
+              "libfreetype6:i386", "libfontconfig1:i386", "libcurl4t64:i386", "libopenal1:i386",
+              "libudev1:i386", "libusb-1.0-0:i386", "libgtk2.0-0t64:i386", "libxft2:i386",
+              "libpipewire-0.3-0t64:i386"],
+    "lutris": ["libvulkan1", "mesa-vulkan-drivers"],
+}
+NEEDS_32BIT = {"steam"}
+
+
+def _available(pkg):
+    out = subprocess.run(["apt-cache", "policy", pkg], capture_output=True, text=True).stdout
+    return "Candidate: " in out and "Candidate: (none)" not in out
+
+
 # Parts several apps share, counted once: (name, size in MB)
 SHARED = {"libreoffice": ("LibreOffice's shared parts", 400)}
 
@@ -84,6 +108,22 @@ def total_size(apps):
 
 def format_size(mb):
     return f"{mb / 1000:.1f} GB".replace(".0 GB", " GB") if mb >= 1000 else f"{mb} MB"
+
+
+def missing_parts(app):
+    """Extra packages an installed app should have but doesn't (needs repair)."""
+    extra = EXTRA_DEPS.get(app["id"], [])
+    if not extra or app["kind"] != "apt":
+        return []
+    out = subprocess.run(["dpkg-query", "-W", "-f=${Package}:${Architecture} ${db:Status-Status}\n", *extra],
+                         capture_output=True, text=True).stdout
+    have = set()
+    for line in out.splitlines():
+        name, _, st = line.partition(" ")
+        if st == "installed":
+            pkg, _, arch = name.partition(":")
+            have.update({pkg, f"{pkg}:{arch}"})
+    return [p for p in extra if p not in have and _available(p)]
 
 
 def installed(app):
@@ -114,26 +154,36 @@ def install(ids):
     failed = []
     apt_apps = [a for a in apps if a["kind"] == "apt"]
     flat_apps = [a for a in apps if a["kind"] == "flatpak"]
-    if any(a["id"] == "steam" for a in apt_apps):
-        # Steam needs 32-bit parts and its licence accepted up front
+    if any(a["id"] in NEEDS_32BIT for a in apt_apps):
+        # 32-bit parts (Steam) need the i386 package lists
         arches = subprocess.run(["dpkg", "--print-foreign-architectures"], capture_output=True, text=True).stdout
         if "i386" not in arches.split():
             _run(["dpkg", "--add-architecture", "i386"])
+    if any(a["id"] == "steam" for a in apt_apps):
+        # accept Steam's licence up front so the install doesn't stop to ask
         subprocess.run(["debconf-set-selections"], input="steam steam/question select I AGREE\n"
                        "steam steam/license note \n", text=True)
     if apt_apps or flat_apps:
         _say("Getting the list of apps")
         _run(["apt-get", "update", "-q"], env)
-    apt_cmd = ["apt-get", "install", "-y", "-q", "-o", "APT::Status-Fd=1",
+    # --install-recommends: apps get everything they're meant to come with
+    apt_cmd = ["apt-get", "install", "-y", "-q", "--install-recommends", "-o", "APT::Status-Fd=1",
                "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"]
     if apt_apps:
-        pkgs = [p for a in apt_apps for p in a["source"]]
+        def parts(a):
+            extra = [p for p in EXTRA_DEPS.get(a["id"], []) if _available(p)]
+            return a["source"] + extra
+        pkgs = [p for a in apt_apps for p in parts(a)]
         _say("Installing " + ", ".join(a["name"] for a in apt_apps))
         if _run(apt_cmd + pkgs, env) != 0:
             # try them one at a time so one problem doesn't stop the rest
             for a in apt_apps:
-                if _run(apt_cmd + a["source"], env) != 0:
+                if _run(apt_cmd + parts(a), env) != 0:
                     failed.append(a["name"])
+        # finish anything left half-installed and fill in missing requirements
+        _say("Checking that every app has all of its parts")
+        _run(["dpkg", "--configure", "-a"], env)
+        _run(["apt-get", "install", "-f", "-y", "-q", "-o", "APT::Status-Fd=1"], env)
     if flat_apps:
         if not shutil.which("flatpak"):
             _say("Adding Flatpak (for apps from Flathub)")

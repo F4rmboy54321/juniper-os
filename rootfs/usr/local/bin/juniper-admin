@@ -10,6 +10,7 @@
 #   juniper-admin drivers [--nonfree] PKG...  install or update driver/firmware
 #                                    packages (only ones juniper_drivers.py allows)
 #   juniper-admin install-deb FILE   install a driver or app package file (.deb)
+#   juniper-admin upgrade-apps [--flatpak ID]... PKG...   update these installed apps
 #   juniper-admin apps ID...         install extra recommended apps (see
 #                                    /usr/local/lib/juniper/juniper_extra_apps.py)
 set -eu
@@ -91,6 +92,34 @@ case "$action" in
         $APT install $want
         after=$(dpkg-query -W -f='${Package} ${Version}\n' $want 2>/dev/null | sort)
         if [ "$before" = "$after" ]; then echo "result:unchanged"; else echo "result:changed"; fi ;;
+    upgrade-apps)
+        shift
+        pkgs=""; flats=""
+        while [ $# -gt 0 ]; do
+            case "$1" in
+                --flatpak)
+                    echo "${2:-}" | grep -Eq '^[A-Za-z0-9._-]+$' || { echo "bad app id: ${2:-}" >&2; exit 2; }
+                    flats="$flats $2"; shift 2 ;;
+                *)
+                    echo "$1" | grep -Eq '^[a-z0-9][a-z0-9+.-]*$' || { echo "bad package: $1" >&2; exit 2; }
+                    dpkg-query -W -f='${db:Status-Status}' "$1" 2>/dev/null | grep -qx installed \
+                        || { echo "not installed: $1" >&2; exit 2; }
+                    pkgs="$pkgs $1"; shift ;;
+            esac
+        done
+        if [ -n "$pkgs" ]; then
+            echo "status:Getting the latest app lists"
+            apt-get update -q
+            echo "status:Updating apps"
+            # shellcheck disable=SC2086
+            $APT install --only-upgrade $pkgs
+        fi
+        if [ -n "$flats" ]; then
+            echo "status:Updating Flathub apps"
+            # shellcheck disable=SC2086
+            flatpak update -y --noninteractive $flats
+        fi
+        /usr/local/bin/juniper-update-check || true ;;
     install-deb)
         case "$arg" in *.deb) ;; *) echo "not a .deb file: $arg" >&2; exit 2 ;; esac
         [ -f "$arg" ] || { echo "file not found: $arg" >&2; exit 2; }
@@ -104,5 +133,5 @@ case "$action" in
             echo "$id" | grep -Eq '^[a-z0-9-]+$' || { echo "bad app name: $id" >&2; exit 2; }
         done
         exec python3 /usr/local/lib/juniper/juniper_extra_apps.py install "$@" ;;
-    *) sed -n '2,14p' "$0"; exit 2 ;;
+    *) sed -n '2,15p' "$0"; exit 2 ;;
 esac

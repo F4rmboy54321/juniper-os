@@ -44,6 +44,7 @@ SETTINGS = [
     ("Automatic updates", "updates", "automatic updates how often schedule frequency", "system-software-update"),
     ("Windows programs", "apps", "windows programs exe msi wine run windows apps", "application-x-ms-dos-executable"),
     ("Recommended apps", ["juniper-extra-apps"], "recommended apps install get more steam chromium heroic games vlc libreoffice discord spotify", "system-software-install"),
+    ("App updates", "app-updates", "app updates update apps upgrade programs new version firefox steam", "system-software-update"),
     ("Startup apps", "apps", "startup autostart apps sign in login", "system-run"),
     ("Recently changed settings", "home", "home recent recommended", "go-home"),
     ("About this device", "about", "about version system info memory ram storage disk processor cpu specs", "help-about"),

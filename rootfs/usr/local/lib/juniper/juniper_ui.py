@@ -601,6 +601,9 @@ class AppPicker(Gtk.Box):
         theme = Gtk.IconTheme.get_default()
         for app in extra.available_apps():
             done = show_installed and extra.installed(app)
+            broken = done and bool(extra.missing_parts(app))
+            if broken:
+                done = False          # installed but missing parts: offer a repair
             row = Gtk.ListBoxRow()
             hb = Gtk.Box(spacing=12)
             check = Gtk.CheckButton()
@@ -617,6 +620,8 @@ class AppPicker(Gtk.Box):
             if app.get("shared"):
                 name_, mb = extra.SHARED[app["shared"]]
                 size_text += f" (+ {extra.format_size(mb)} shared by LibreOffice apps, counted once)"
+            if broken:
+                size_text = "Installed, but missing some parts. Tick it to repair"
             size = _label("Installed" if done else size_text, "j-dim")
             name.pack_start(size, False, False, 0)
             text.pack_start(name, False, False, 0)

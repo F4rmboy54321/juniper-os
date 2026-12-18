@@ -515,6 +515,7 @@ def run_gui(argv):
     import juniper_updates as upd
     import juniper_apps as apps
     import juniper_drivers as drv
+    import juniper_appupdates as appupd
     building = {"page": "home"}       # which page is being built (for history)
     app_ref = {}
 
@@ -1154,8 +1155,19 @@ def run_gui(argv):
     # ------------------------------------------------------------------ apps
     def apps_page(win):
         sw, vb = page("Apps")
+        tabs = Gtk.Stack()
+        tabs.set_transition_type(Gtk.StackTransitionType.CROSSFADE)
+        tabs.set_homogeneous(False)
+        switcher = Gtk.StackSwitcher(stack=tabs)
+        switcher.get_style_context().add_class("js-tabs")
+        switcher.set_halign(Gtk.Align.START)
+        switcher.set_margin_bottom(8)
+        vb.pack_start(switcher, False, False, 0)
+        vb.pack_start(tabs, False, False, 0)
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
-        vb.pack_start(content, False, False, 0)
+        tabs.add_titled(content, "apps", "Apps")
+        tabs.add_titled(app_updates_tab(win), "app-updates", "Updates")
+        app_ref["apps_tabs"] = tabs
         status = label("", "juniper-dim", wrap=True)
         status.set_no_show_all(True)
 
@@ -1213,6 +1225,187 @@ def run_gui(argv):
 
         sw.connect("map", rebuild)
         return sw
+
+    # ----------------------------------------------------------- app updates
+    def app_updates_tab(win):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        top = Gtk.Box(spacing=12)
+        top.get_style_context().add_class("juniper-card")
+        top.pack_start(Gtk.Image.new_from_icon_name("system-software-update", Gtk.IconSize.DIALOG),
+                       False, False, 0)
+        tb = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        tb.set_valign(Gtk.Align.CENTER)
+        ttitle = label("App updates", wrap=True)
+        ttitle.get_style_context().add_class("j-section-title")
+        tstatus = label("", "juniper-dim", wrap=True)
+        tb.pack_start(ttitle, False, False, 0)
+        tb.pack_start(tstatus, False, False, 0)
+        top.pack_start(tb, True, True, 0)
+        update_all = Gtk.Button(label="Update all")
+        update_all.get_style_context().add_class("suggested-action")
+        update_all.set_no_show_all(True)
+        check_all = Gtk.Button(label="Check all apps")
+        for b in (update_all, check_all):
+            b.set_valign(Gtk.Align.CENTER)
+            top.pack_end(b, False, False, 0)
+        box.pack_start(top, False, False, 0)
+        bar = Gtk.ProgressBar()
+        bar.set_no_show_all(True)
+        box.pack_start(bar, False, False, 0)
+        avail_head = heading("Updates available")
+        avail_head.set_no_show_all(True)
+        box.pack_start(avail_head, False, False, 0)
+        avail = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.pack_start(avail, False, False, 0)
+        box.pack_start(heading("Installed apps"), False, False, 0)
+        listing = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.pack_start(listing, False, False, 0)
+        st = {"apps": [], "busy": False, "loaded": False}
+
+        def last_checked():
+            u = upd.read_status()
+            text = f"Last checked: {upd.describe_time(u['checked'])}"
+            return f"{u['error']}\n{text}" if u["error"] else text
+
+        def set_busy(on, text=""):
+            st["busy"] = on
+            for b in [check_all, update_all] + [b for c in avail.get_children() + listing.get_children()
+                                                for b in getattr(c, "buttons", [])]:
+                b.set_sensitive(not on)
+            if on:
+                ttitle.set_text(text)
+                bar.set_fraction(0)
+                bar.show()
+                st["pulse"] = True
+                GLib.timeout_add(150, lambda: st["busy"] and st.get("pulse") and (bar.pulse() or True))
+            else:
+                bar.hide()
+
+        def progress(fraction, text):
+            def update():
+                if fraction is not None:
+                    st["pulse"] = False
+                    bar.set_fraction(min(1.0, max(0.02, fraction)))
+                if text:
+                    tstatus.set_text(text)
+            GLib.idle_add(update)
+
+        def describe(a):
+            if a["kind"] == "juniper":
+                return ("Juniper " + a["new"] + " is available" if a["new"]
+                        else f"Part of Juniper {a['installed']}, updated with Juniper")
+            where = " \u00b7 from Flathub" if a["kind"] == "flatpak" else ""
+            if a["new"]:
+                old = a["installed"] or "?"
+                return f"Update available: {old} \u2192 {a['new']}{where}"
+            return (f"Version {a['installed']}" if a["installed"] else "Installed") + f" \u00b7 up to date{where}"
+
+        def row(a):
+            c = Gtk.Box(spacing=14)
+            c.get_style_context().add_class("juniper-card")
+            img = Gtk.Image.new_from_gicon(a["icon"], Gtk.IconSize.LARGE_TOOLBAR) if a["icon"] else \
+                Gtk.Image.new_from_icon_name("application-x-executable", Gtk.IconSize.LARGE_TOOLBAR)
+            img.set_pixel_size(28)
+            c.pack_start(img, False, False, 0)
+            t = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            t.set_valign(Gtk.Align.CENTER)
+            t.pack_start(label(a["name"]), False, False, 0)
+            t.pack_start(label(describe(a), "juniper-dim", wrap=True), False, False, 0)
+            c.pack_start(t, True, True, 0)
+            if a["new"]:
+                b = Gtk.Button(label="Update")
+                b.get_style_context().add_class("suggested-action")
+                b.connect("clicked", lambda *_: update_apps([a]))
+            else:
+                b = Gtk.Button(label="Check for update")
+                b.connect("clicked", lambda *_: check())
+            b.set_valign(Gtk.Align.CENTER)
+            c.pack_end(b, False, False, 0)
+            c.buttons = [b]
+            return c
+
+        def show(apps_):
+            st["apps"] = apps_ if isinstance(apps_, list) else []
+            clear(avail)
+            clear(listing)
+            waiting = [a for a in st["apps"] if a["new"]]
+            for a in waiting:
+                avail.pack_start(row(a), False, False, 0)
+            avail_head.set_visible(bool(waiting))
+            for a in st["apps"]:
+                listing.pack_start(row(a), False, False, 0)
+            if not st["busy"]:
+                n = len([a for a in waiting if a["kind"] != "juniper"])
+                jun = next((a["new"] for a in waiting if a["kind"] == "juniper"), None)
+                ttitle.set_text(f"{n} app updates are available" if n > 1 else
+                                "1 app update is available" if n == 1 else
+                                f"Juniper {jun} is available" if jun else "Your apps are up to date")
+                tstatus.set_text(last_checked())
+            update_all.set_visible(any(a["kind"] in ("apt", "flatpak") for a in waiting))
+            avail.show_all()
+            listing.show_all()
+            return False
+
+        def load():
+            spin = Gtk.Spinner()
+            spin.start()
+            spin.set_halign(Gtk.Align.START)
+            clear(listing)
+            listing.pack_start(spin, False, False, 6)
+            listing.show_all()
+            ui.background(lambda: appupd.status(appupd.installed_apps(), upd.read_status()["juniper"]), show)
+
+        def check(*_):
+            if not shutil.which("pkexec"):
+                tstatus.set_text(apps.permission_problem(apps.NO_PKEXEC))
+                return
+            set_busy(True, "Checking every app for updates…")
+            tstatus.set_text("This can take a minute.")
+
+            def done(code):
+                set_busy(False)
+                if code != 0:
+                    tstatus.set_text(apps.permission_problem(code) or "The check stopped unexpectedly.")
+                load()
+
+            ui.background(lambda: run(["pkexec", "/usr/local/bin/juniper-update-check"], 600)[0], done)
+
+        def update_apps(chosen):
+            if any(a["kind"] == "juniper" for a in chosen) and len(chosen) == 1:
+                app_ref["app"].show_page("updates")      # Juniper itself: Updates & drivers
+                return
+            args = ["upgrade-apps"]
+            for a in chosen:
+                if a["kind"] == "flatpak":
+                    args += ["--flatpak", a["package"]]
+                elif a["kind"] == "apt":
+                    args.append(a["package"])
+            if len(args) == 1:
+                return
+            names = chosen[0]["name"] if len(chosen) == 1 else f"{len(chosen)} apps"
+            set_busy(True, f"Updating {names}…")
+
+            def done(code):
+                set_busy(False)
+                if code != 0:
+                    tstatus.set_text(apps.permission_problem(code) or
+                                     "Some apps couldn't be updated. Check your internet connection.")
+                load()
+
+            ui.background(lambda: apps.run_admin(args, progress), done)
+
+        check_all.connect("clicked", check)
+        update_all.connect("clicked", lambda *_: update_apps(
+            [a for a in st["apps"] if a["new"] and a["kind"] in ("apt", "flatpak")]))
+
+        def on_map(*_):
+            if not st["loaded"]:
+                st["loaded"] = True
+                tstatus.set_text(last_checked())
+                load()
+
+        box.connect("map", on_map)
+        return box
 
     # --------------------------------------------------------------- drivers
     def drivers_tab(win):
@@ -1905,7 +2098,7 @@ def run_gui(argv):
     if edition()["id"] == "orange":
         pages.append(("button", "Front button", "input-keyboard", button_page))
     pages.append(("about", "About", "help-about", about_page))
-    page_keys = [p[0] for p in pages] + ["drivers"]
+    page_keys = [p[0] for p in pages] + ["drivers", "app-updates"]
 
     class SettingsApp(Gtk.Application):
         def __init__(self):
@@ -1938,7 +2131,10 @@ def run_gui(argv):
             self.stack.set_visible_child_name(key)
 
         def show_page(self, key):
-            if key == "drivers":                  # the Drivers tab of Updates & drivers
+            if key == "app-updates":              # the Updates tab of Apps
+                key = "apps"
+                GLib.idle_add(lambda: app_ref["apps_tabs"].set_visible_child_name("app-updates") or False)
+            elif key == "drivers":                  # the Drivers tab of Updates & drivers
                 key = "updates"
                 GLib.idle_add(lambda: app_ref["update_tabs"].set_visible_child_name("drivers") or False)
             elif key == "updates" and "update_tabs" in app_ref:
@@ -1952,6 +2148,8 @@ def run_gui(argv):
         def build(self):
             win = Gtk.ApplicationWindow(application=self, title="Settings")
             self.win = win
+            # if Settings is opened again while this window is closing, build a new one
+            win.connect("destroy", lambda *_: setattr(self, "win", None))
             win.set_default_size(980, 680)
             win.set_icon_name("juniper-settings")
             ui.install_css(win)

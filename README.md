@@ -30,7 +30,7 @@ A lightweight, Windows 11-style desktop built on Debian 13, in two editions:
   screen), Cursor controls (mouse, touchpad, scroll direction, cursor size),
   **Power & battery** (power mode, energy saver, screen and sleep times, lid and
   power button), **Apps** (Windows programs, recommended apps, default and
-  startup apps), Language & region (language, formats, time zone, clock,
+  startup apps, and an Updates tab to check and update every app), Language & region (language, formats, time zone, clock,
   keyboard), **Updates & drivers** (check now, last checked, automatic checks every day,
   week, month or your own schedule; a Drivers tab for Wi-Fi, Ethernet,
   Bluetooth, graphics and sound), About
@@ -125,7 +125,7 @@ Turn the phone sideways (landscape) for the best view.
 - **0.3**: new taskbar, quick settings, new Start menu with search tabs,
   Connections, Display, Cursor controls and Language & region settings, text
   size, Wi-Fi in first-boot setup, Windows programs, Secure Boot, laptop battery
-- **0.4** (now, 0.4.4): Settings Home page and top search bar, Power & battery, Apps and
+- **0.4** (now, 0.4.5): Settings Home page and top search bar, Power & battery, Apps and
   Updates pages, battery percentage on the taskbar, scroll direction choice,
   Windows programs added only when wanted, mouse/touchpad and extra apps in
   first-boot setup
