@@ -1,0 +1,6 @@
+# Juniper: put the screens back the way you set them in Settings > Display
+# (resolution, refresh rate, orientation, main screen, night light) before the
+# desktop starts, so the wallpaper and taskbar come up at the right size.
+if [ -x /usr/local/bin/juniper-settings ] && [ -f "$HOME/.config/juniper/display.conf" ]; then
+    timeout 10 /usr/local/bin/juniper-settings --apply-display >/dev/null 2>&1 || true
+fi

@@ -677,5 +677,8 @@
 "Your Ethernet adapter",
 "Your Bluetooth adapter",
 "Your graphics card",
-"Your sound card"
+"Your sound card",
+"Couldn't change the display",
+"This screen didn't accept that setting.",
+"This screen didn't accept that setting. {0}"
 ]

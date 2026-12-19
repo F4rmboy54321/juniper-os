@@ -338,6 +338,13 @@ def night_light_on():
     return display_config().get("display", "night_light", fallback="no") == "yes"
 
 
+def refresh_desktop():
+    """Redraw the desktop background after the screen mode changed (otherwise
+    parts of it can stay black)."""
+    if shutil.which("xfdesktop"):
+        subprocess.Popen(["xfdesktop", "--reload"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def apply_night_light(on=None):
     if on is None:
         on = night_light_on()
@@ -368,8 +375,25 @@ def apply_display():
                     s.pop("mode")
                     s.pop("rate", None)
                 settings[o["name"]] = s
-        if outputs:
+        def matches():                  # already as saved? then don't touch the screens
+            if layout.startswith("only:") or layout == "duplicate":
+                return False
+            for o in outputs:
+                want = settings.get(o["name"], {})
+                if not o["active"] or (want.get("mode") and want["mode"] != o["mode"]) \
+                        or want.get("rotation", "normal") != o["rotation"] \
+                        or (want.get("rate") and o["rate"] and abs(float(want["rate"]) - float(o["rate"])) > 0.05):
+                    return False
+            return any(o["primary"] and o["name"] == primary for o in outputs) or len(outputs) == 1
+        if outputs and not matches():
             subprocess.run(xrandr_command(outputs, layout, primary, settings), capture_output=True)
+            if subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", "xfdesktop"],
+                              capture_output=True).returncode == 0:
+                # the desktop was already running at the old size: restart it so the
+                # wallpaper covers the whole screen
+                subprocess.Popen(["sh", "-c", "sleep 2; xfdesktop --quit; sleep 1; "
+                                  "pgrep -u $(id -u) -x xfdesktop >/dev/null || setsid xfdesktop"],
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
     apply_night_light()
 
 
@@ -383,6 +407,29 @@ def backlight():
         return int(out.strip().split(",")[3].rstrip("%")) if code == 0 else None
     except (IndexError, ValueError):
         return None
+
+
+def set_backlight(pct):
+    """Set the laptop screen brightness (percent). brightnessctl works once the
+    udev rule has given the video group access (after a restart); otherwise
+    use the power manager's helper, which polkit allows for the person at the
+    screen without a password."""
+    pct = max(5, min(100, int(pct)))
+    if subprocess.run(["brightnessctl", "-q", "-c", "backlight", "set", f"{pct}%"],
+                      capture_output=True).returncode == 0:
+        return True
+    helper = "/usr/sbin/xfpm-power-backlight-helper"
+    if not (os.path.exists(helper) and shutil.which("pkexec")):
+        return False
+    try:
+        code, out = run([helper, "--get-max-brightness"])
+        top = int(out.strip())
+    except (ValueError, TypeError):
+        return False
+    if code != 0 or top <= 0:
+        return False
+    return subprocess.run(["pkexec", helper, "--set-brightness", str(round(top * pct / 100))],
+                          capture_output=True).returncode == 0
 
 
 # ========================================================= mouse/touchpad ==
@@ -729,6 +776,7 @@ def run_gui(argv):
                 state["selected"] = next((o["name"] for o in outputs if o["primary"]), names[0])
             primary = next((o["name"] for o in outputs if o["primary"]), names[0])
             active = [o for o in outputs if o["active"]]
+            layout = "extend"                    # one screen (most PCs and laptops)
             if len(outputs) > 1:
                 if len(active) == 1:
                     layout = f"only:{active[0]['name']}"
@@ -756,7 +804,7 @@ def run_gui(argv):
             content.pack_start(heading("Scale & layout"), False, False, 0)
             if o["modes"]:
                 res_opts = []
-                for res in sorted(o["modes"], key=res_key, reverse=True):
+                for res in sorted(o["modes"], key=lambda r: tuple(int(v) for v in r.split("x")), reverse=True):
                     nice = res.replace("x", " \u00d7 ")
                     res_opts.append((res, nice + ("  (Recommended)" if res == o["preferred"] else "")))
                 cur_res = o["mode"] or o["preferred"]
@@ -795,8 +843,15 @@ def run_gui(argv):
                 sc.set_value(level)
                 sc.set_size_request(220, -1)
                 sc.set_draw_value(False)
-                sc.connect("value-changed", lambda s: subprocess.run(
-                    ["brightnessctl", "-q", "-c", "backlight", "set", f"{int(s.get_value())}%"]))
+                pending = {"id": 0}
+
+                def bright_later(s):          # wait until the slider stops, then set it once
+                    if pending["id"]:
+                        GLib.source_remove(pending["id"])
+                    pending["id"] = GLib.timeout_add(150, lambda: (pending.update(id=0),
+                                                                   set_backlight(s.get_value()))[0] and False)
+
+                sc.connect("value-changed", bright_later)
                 content.pack_start(card("Brightness", "Adjust the brightness of the built-in screen", sc),
                                    False, False, 0)
             content.pack_start(card("Night light", "Use warmer colors to help you sleep",
@@ -827,15 +882,52 @@ def run_gui(argv):
                 new.setdefault(name, {}).update(ch)
                 if "rate" not in ch:
                     new[name].pop("rate", None)
-            subprocess.run(xrandr_command(outputs, layout, primary, new), capture_output=True)
+            r = subprocess.run(xrandr_command(outputs, layout, primary, new), capture_output=True, text=True)
+            if r.returncode != 0:
+                # nothing changed: say why instead of asking to keep it
+                subprocess.run(xrandr_command(outputs, old_layout, old_primary, old), capture_output=True)
+                err = Gtk.MessageDialog(transient_for=win, modal=True, message_type=Gtk.MessageType.WARNING,
+                                        buttons=Gtk.ButtonsType.CLOSE, text="Couldn't change the display")
+                err.format_secondary_text("This screen didn't accept that setting. " +
+                                          (r.stderr.strip().splitlines() or [""])[-1])
+                err.run()
+                err.destroy()
+                GLib.idle_add(rebuild)
+                return
             apply_night_light()
+            GLib.timeout_add(300, lambda: refresh_desktop() or False)
+            GLib.timeout_add(1500, lambda: refresh_desktop() or False)
+            GLib.timeout_add(400, fit_window)
             GLib.timeout_add(600, lambda: confirm(outputs, (layout, primary, new),
                                                   (old_layout, old_primary, old)) or False)
+
+        def fit_window():
+            """After the screen size changed, keep Settings fully on the screen."""
+            gdk_win = win.get_window()
+            if gdk_win is None:
+                return False
+            mon = win.get_display().get_monitor_at_window(gdk_win)
+            area = mon.get_workarea() if mon else None
+            if area is None:
+                return False
+            w, h = win.get_size()
+            nw, nh = min(w, area.width - 40), min(h, area.height - 40)
+            if (nw, nh) != (w, h):
+                win.resize(max(nw, 600), max(nh, 400))
+            x, y = win.get_position()
+            if x + nw > area.x + area.width or y + nh > area.y + area.height or x < area.x or y < area.y:
+                win.move(area.x + max(0, (area.width - nw) // 2), area.y + max(0, (area.height - nh) // 2))
+            return False
 
         def confirm(outputs, new, old):
             dlg = Gtk.MessageDialog(transient_for=win, modal=True, message_type=Gtk.MessageType.QUESTION,
                                     text="Keep these display settings?")
             dlg.add_buttons("Revert", Gtk.ResponseType.CANCEL, "Keep changes", Gtk.ResponseType.OK)
+            keep = dlg.get_widget_for_response(Gtk.ResponseType.OK)
+            keep.get_style_context().add_class("suggested-action")
+            keep.grab_focus()
+            dlg.set_keep_above(True)             # stays visible even if the screen changed a lot
+            dlg.set_position(Gtk.WindowPosition.CENTER)
             left = {"n": 15}
 
             def tick():
@@ -856,6 +948,9 @@ def run_gui(argv):
             else:
                 subprocess.run(xrandr_command(outputs, *old), capture_output=True)
                 apply_night_light()
+                GLib.timeout_add(300, lambda: refresh_desktop() or False)
+                GLib.timeout_add(1500, lambda: refresh_desktop() or False)
+                GLib.timeout_add(400, fit_window)
             GLib.idle_add(rebuild)
 
         sw.connect("map", rebuild)
@@ -2396,7 +2491,17 @@ def run_gui(argv):
             self.win = win
             # if Settings is opened again while this window is closing, build a new one
             win.connect("destroy", lambda *_: setattr(self, "win", None))
-            win.set_default_size(980, 680)
+            dw, dh = 980, 680
+            try:                                 # smaller on small screens (e.g. 1024 x 768)
+                gi.require_version("Gdk", "3.0")
+                from gi.repository import Gdk
+                disp = Gdk.Display.get_default()
+                mon = disp.get_primary_monitor() or disp.get_monitor(0)
+                area = mon.get_workarea()
+                dw, dh = min(dw, area.width - 40), min(dh, area.height - 40)
+            except Exception:
+                pass
+            win.set_default_size(max(dw, 600), max(dh, 400))
             win.set_icon_name("juniper-settings")
             ui.install_css(win)
             self.stack = Gtk.Stack()

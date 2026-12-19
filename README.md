@@ -131,11 +131,12 @@ Turn the phone sideways (landscape) for the best view.
 - **0.3**: new taskbar, quick settings, new Start menu with search tabs,
   Connections, Display, Cursor controls and Language & region settings, text
   size, Wi-Fi in first-boot setup, Windows programs, Secure Boot, laptop battery
-- **0.4** (now, 0.4.7): Settings Home page and top search bar, Power & battery, Apps and
+- **0.4** (now, 0.4.8): Settings Home page and top search bar, Power & battery, Apps and
   Updates pages, battery percentage on the taskbar, scroll direction choice,
   Windows programs added only when wanted, mouse/touchpad and extra apps in
   first-boot setup, Drivers tab, app updates, update from an .iso or USB stick,
   translations (including Russian), a single volume pop-up, "Restart now or later"
-  after updates that need a restart
+  after updates that need a restart, working Display settings with "Keep changes or
+  Revert" (goes back by itself after 15 seconds)
 - **Next**: polish the PC edition, then bring Orange Juniper up to date and make a
   ready-to-flash image for the Zero 3W
